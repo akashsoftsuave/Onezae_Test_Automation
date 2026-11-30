@@ -25,5 +25,22 @@ videos/
 Thumbs.db
 
 # Local AI/tool configuration
-.claude/
-.github/skills/
+# The AI QA workflow needs these in the repository checkout (CI has no local files), so they are
+# re-included: Claude agents/skills and the Strict Automation Review skill. Everything else stays local.
+.claude/*
+!.claude/agents/
+!.claude/skills/
+.github/skills/*
+!.github/skills/strict-automation-review/
+
+# Authentication state and key material must never be committed, wherever a tool drops it
+storage-state*.json
+**/storageState*.json
+*.har
+*.pem
+*.key
+
+# AI QA workflow run output (artifacts are uploaded through GitHub Actions, never committed)
+ai-qa-out/
+# The reference sample's evidence screenshot is a synthetic 1x1 PNG that the sample's JSON cites.
+!ai-qa/examples/manual-sample/screenshots/
