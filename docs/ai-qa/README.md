@@ -106,6 +106,7 @@ docs/ai-qa/                        this documentation
 | `AI_QA_MAX_BROWSER_ACTIONS` | optional | default 120. |
 | `AI_QA_RETENTION_DAYS` | optional | artifact retention, default 14. |
 | `AI_QA_BROWSER_NO_SANDBOX` | optional | `true` only if Chrome's sandbox fails on a runner image. |
+| `UPLOAD_FAILURE_MEDIA` | optional | `true` uploads raw failure screenshots/videos of the **existing** pipeline as a separate 14-day artifact (never to Pages). Default off. |
 | `AI_QA_ALLOW_PRIVATE_NETWORK` | optional | `true` only on a self-hosted runner that must reach private addresses. |
 | `LOGIN_NAVIGATION_TIMEOUT_MS`, `BROWSER`, `HEADLESS`, `SLOW_MO`, … | optional | already used by the existing CI. |
 

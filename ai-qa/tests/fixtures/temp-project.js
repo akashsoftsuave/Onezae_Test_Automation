@@ -13,7 +13,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { REPO_ROOT } = require('../../lib/util');
 
-const COPY = ['ai-qa', 'features', 'pages', 'step_definitions', 'utils', 'support', '.claude', '.github/skills', '.github/instructions', '.github/copilot-instructions.md', '.github/instruction.md'];
+const COPY = ['ai-qa', 'features', 'pages', 'step_definitions', 'utils', 'support', '.claude', '.github/skills', '.github/scripts', '.github/instructions', '.github/copilot-instructions.md', '.github/instruction.md'];
 const FILES = ['package.json', 'package-lock.json', 'cucumber.js', 'CLAUDE.md', '.gitignore'];
 
 function copyEntry(rel, dest) {
