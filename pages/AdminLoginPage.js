@@ -37,7 +37,7 @@ class AdminLoginPage extends CommonPo {
         }
 
         await this.developerTunnelContinueButton.click();
-        await waitForAppReady(this.page);
+        await this.emailUsernameInput.waitFor({ state: 'visible', timeout: 15000 });
       }
     }
   }
@@ -80,6 +80,36 @@ class AdminLoginPage extends CommonPo {
     return landingUrl.toString();
   }
 
+  async authenticateToDashboard(email, password, dashboardUrl, timeout) {
+    let targetUrl;
+    try {
+      targetUrl = new URL(dashboardUrl);
+    } catch (error) {
+      throw new Error('ONEZAE_ADMIN_URL must be a valid HTTP(S) dashboard URL', { cause: error });
+    }
+    if (!['http:', 'https:'].includes(targetUrl.protocol) ||
+      targetUrl.pathname === '/login' ||
+      targetUrl.pathname === '/api' ||
+      targetUrl.pathname.startsWith('/api/')) {
+      throw new Error('ONEZAE_ADMIN_URL must resolve to a non-login dashboard URL');
+    }
+    const landingPath = targetUrl.pathname === '/'
+      ? process.env.ADMIN_LANDING_PATH
+      : targetUrl.pathname;
+    if (typeof landingPath !== 'string' || !landingPath.startsWith('/')) {
+      throw new Error('ADMIN_LANDING_PATH must be configured when ONEZAE_ADMIN_URL is the site root');
+    }
+
+    await this.openLogin(targetUrl.origin);
+    return this.authenticateAndWaitForLanding(
+      email,
+      password,
+      targetUrl.origin,
+      landingPath,
+      timeout
+    );
+  }
+
   async reloadProtectedLandingPage(timeout) {
     if (!Number.isSafeInteger(timeout) || timeout <= 0) {
       throw new Error('LOGIN_NAVIGATION_TIMEOUT_MS must be a positive integer');
@@ -101,12 +131,21 @@ class AdminLoginPage extends CommonPo {
   }
 
   async isAuthenticatedNavigationVisible(landingUrl) {
-    const dashboardPath = new URL(landingUrl).pathname;
-    return this.visibleLinks.evaluateAll((links, expectedPath) =>
-      links.some((link) => {
-        const destination = new URL(link.href, location.href);
-        return destination.origin === location.origin && destination.pathname === expectedPath;
-      }), dashboardPath);
+    const expectedUrl = new URL(landingUrl);
+    const currentUrl = new URL(this.page.url());
+    if (currentUrl.origin !== expectedUrl.origin || currentUrl.pathname !== expectedUrl.pathname) {
+      return false;
+    }
+
+    return this.page.locator('body').evaluate((body) => {
+      const text = (body.textContent || '').replace(/\s+/g, ' ').trim();
+      return text.includes('Dashboard') && (
+        text.includes('Rides Operations') ||
+        text.includes('Customers') ||
+        text.includes('Reports') ||
+        text.includes('Settings')
+      );
+    });
   }
 
   async waitForAuthenticationFailure(timeout) {

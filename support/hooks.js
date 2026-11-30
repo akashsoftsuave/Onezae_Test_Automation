@@ -15,7 +15,9 @@ const {
 } = require('@cucumber/cucumber');
 const { chromium, firefox, webkit } = require('@playwright/test');
 const ScenarioContext = require('../utils/scenarioContext');
+const OnezaeApiClient = require('../utils/OnezaeApiClient');
 const AdminLoginPage = require('../pages/AdminLoginPage');
+const DashboardPage = require('../pages/DashboardPage');
 
 setDefaultTimeout(60000);
 
@@ -65,10 +67,48 @@ function safeName(value) {
   return value.replace(/[^a-zA-Z0-9-_]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'scenario';
 }
 
-function isCredentialScenario(pickle) {
+function isSensitiveScenario(pickle) {
+  return pickle.tags.some((tag) => tag.name === '@SensitiveArtifacts');
+}
+
+function requiresApiScenario(pickle) {
   return pickle.tags.some((tag) =>
-    ['@LOGIN-003', '@LOGIN-004', '@LOGIN-006'].includes(tag.name)
+    ['@APIUI', '@ActiveRides', '@RIDE_ACTIVE_001'].includes(tag.name)
   );
+}
+
+async function cleanupScenarioRide(world) {
+  if (world.scenarioContext?.get('cleanupRidePending') !== true) return;
+
+  const jobId = world.scenarioContext.get('jobId');
+  if (!jobId) return;
+
+  try {
+    let accessToken = world.scenarioContext.get('adminAccessToken');
+    if (!accessToken) {
+      accessToken = await world.onezaeApiClient.authenticateAdmin(
+        process.env.QA_ADMIN_EMAIL,
+        process.env.QA_ADMIN_PASSWORD
+      );
+    }
+    const ride = await world.onezaeApiClient.adminCancelJob(
+      accessToken,
+      jobId,
+      'Automated RIDE_ACTIVE_001 fallback cleanup'
+    );
+    world.scenarioContext.set('cleanupRidePending', false);
+    world.log(`Fallback cleanup: PASS (JOB_ID ${jobId}, status ${ride.status})`);
+  } catch (error) {
+    world.log(`Fallback cleanup: WARNING - JOB_ID ${jobId} could not be cancelled: ${error.message}`);
+    try {
+      await world.attach(
+        `<p>Fallback cleanup warning for JOB_ID ${jobId}: ${error.message}</p>`,
+        'text/html'
+      );
+    } catch {
+      // The original scenario result remains authoritative.
+    }
+  }
 }
 
 BeforeAll(async function () {
@@ -96,36 +136,44 @@ BeforeAll(async function () {
 
 Before(async function ({ pickle }) {
   this.scenarioContext = new ScenarioContext();
-  const storesCredentialArtifacts = isCredentialScenario(pickle);
-  if (!storesCredentialArtifacts) {
+  if (requiresApiScenario(pickle)) {
+    this.onezaeApiClient = new OnezaeApiClient(
+      process.env.ONEZAE_API_BASE_URL,
+      (message) => this.log(message)
+    );
+  }
+  const sensitiveScenario = isSensitiveScenario(pickle);
+  if (!sensitiveScenario) {
     this.videoRecordingDirectory = await fs.mkdtemp(
       path.join(artifacts.videos, '.recording-')
     );
   }
   this.context = await browser.newContext({
-    ...(!storesCredentialArtifacts && {
+    ...(!sensitiveScenario && {
       recordVideo: { dir: this.videoRecordingDirectory, size: { width: 1920, height: 1080 } }
     })
   });
   this.page = await this.context.newPage();
   this.adminLoginPage = new AdminLoginPage(this.page);
+  this.dashboardPage = new DashboardPage(this.page);
 });
 
 After(async function ({ pickle, result }) {
-  const isCredential = isCredentialScenario(pickle);
+  const isSensitive = isSensitiveScenario(pickle);
   const failed = result?.status === Status.FAILED;
-  const video = !isCredential && this.page ? this.page.video() : undefined;
+  const video = !isSensitive && this.page ? this.page.video() : undefined;
   const screenshotFile = path.join(
     artifacts.screenshots,
     `${safeName(pickle.name)}-${randomUUID()}.png`
   );
 
   try {
-    if (failed && !isCredential && this.page && !this.page.isClosed()) {
+    if (failed && !isSensitive && this.page && !this.page.isClosed()) {
       const screenshot = await this.page.screenshot({ path: screenshotFile, fullPage: true });
       await this.attach(screenshot, 'image/png');
     }
   } finally {
+    await cleanupScenarioRide(this);
     try {
       if (this.context) await this.context.close();
     } finally {
