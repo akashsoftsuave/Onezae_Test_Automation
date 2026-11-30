@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 1,
+    "runId": "100",
+    "commitSha": "0123456789abcdef",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "fromAgent": "manual-testing-agent",
+  "toAgent": "automation-generation-agent",
+  "status": "READY",
+  "summary": "Sample handoff.",
+  "outputs": [
+    "requirements.json",
+    "manual-test-cases.json"
+  ],
+  "openQuestions": [],
+  "blockers": []
+}

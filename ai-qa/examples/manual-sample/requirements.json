@@ -1,0 +1,97 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 1,
+    "runId": "100",
+    "commitSha": "0123456789abcdef",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "requirements": [
+    {
+      "id": "REQ-LOGIN-001",
+      "title": "Login page displays the required controls",
+      "description": "The admin login must satisfy: Login page displays the required controls.",
+      "source": {
+        "type": "issue",
+        "ref": "Issue acceptance criterion"
+      },
+      "priority": "P1",
+      "clarificationRequired": false,
+      "acceptanceCriteria": [
+        {
+          "id": "AC-LOGIN-001-1",
+          "text": "Login page displays the required controls"
+        }
+      ]
+    },
+    {
+      "id": "REQ-LOGIN-002",
+      "title": "Blank credentials are rejected with required-field validation",
+      "description": "The admin login must satisfy: Blank credentials are rejected with required-field validation.",
+      "source": {
+        "type": "issue",
+        "ref": "Issue acceptance criterion"
+      },
+      "priority": "P1",
+      "clarificationRequired": false,
+      "acceptanceCriteria": [
+        {
+          "id": "AC-LOGIN-002-1",
+          "text": "Blank credentials are rejected with required-field validation"
+        }
+      ]
+    },
+    {
+      "id": "REQ-LOGIN-003",
+      "title": "Valid QA credentials reach the dashboard",
+      "description": "The admin login must satisfy: Valid QA credentials reach the dashboard.",
+      "source": {
+        "type": "issue",
+        "ref": "Issue acceptance criterion"
+      },
+      "priority": "P1",
+      "clarificationRequired": false,
+      "acceptanceCriteria": [
+        {
+          "id": "AC-LOGIN-003-1",
+          "text": "Valid QA credentials reach the dashboard"
+        }
+      ]
+    },
+    {
+      "id": "REQ-LOGIN-004",
+      "title": "Known user with an incorrect password is rejected",
+      "description": "The admin login must satisfy: Known user with an incorrect password is rejected.",
+      "source": {
+        "type": "issue",
+        "ref": "Issue acceptance criterion"
+      },
+      "priority": "P1",
+      "clarificationRequired": false,
+      "acceptanceCriteria": [
+        {
+          "id": "AC-LOGIN-004-1",
+          "text": "Known user with an incorrect password is rejected"
+        }
+      ]
+    },
+    {
+      "id": "REQ-LOGIN-005",
+      "title": "Unregistered identifier is rejected (SAMPLE: illustrative defect)",
+      "description": "The admin login must satisfy: Unregistered identifier is rejected (SAMPLE: illustrative defect).",
+      "source": {
+        "type": "issue",
+        "ref": "Issue acceptance criterion"
+      },
+      "priority": "P1",
+      "clarificationRequired": false,
+      "acceptanceCriteria": [
+        {
+          "id": "AC-LOGIN-005-1",
+          "text": "Unregistered identifier is rejected (SAMPLE: illustrative defect)"
+        }
+      ]
+    }
+  ]
+}

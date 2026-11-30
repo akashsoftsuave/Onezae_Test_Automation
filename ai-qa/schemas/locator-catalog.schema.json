@@ -1,0 +1,33 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/locator-catalog.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "locator-catalog.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "locators"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "locators": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "page", "element", "strategy", "expression", "verifiedByObservationId", "stability"],
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/locatorId" },
+          "page": { "$ref": "common.schema.json#/$defs/shortText" },
+          "element": { "$ref": "common.schema.json#/$defs/shortText" },
+          "strategy": { "enum": ["role", "label", "placeholder", "text", "testid", "css"] },
+          "expression": { "$ref": "common.schema.json#/$defs/shortText" },
+          "accessibleRole": { "type": "string", "maxLength": 60 },
+          "accessibleName": { "type": "string", "maxLength": 200 },
+          "verifiedByObservationId": { "$ref": "common.schema.json#/$defs/observationId" },
+          "stability": { "enum": ["stable", "acceptable", "brittle"] },
+          "existingPageObjectProperty": { "type": "string", "maxLength": 100 },
+          "notes": { "type": "string", "maxLength": 500 }
+        }
+      }
+    }
+  }
+}

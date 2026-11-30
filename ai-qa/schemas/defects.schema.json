@@ -1,0 +1,32 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/defects.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "defects.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "defects"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "defects": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "severity", "testCaseIds", "requirementIds", "stepsToReproduce", "expected", "actual", "evidence", "status"],
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/defectId" },
+          "title": { "$ref": "common.schema.json#/$defs/shortText" },
+          "severity": { "$ref": "common.schema.json#/$defs/severity" },
+          "testCaseIds": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/testCaseId" } },
+          "requirementIds": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/requirementId" } },
+          "stepsToReproduce": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/shortText" } },
+          "expected": { "$ref": "common.schema.json#/$defs/longText" },
+          "actual": { "$ref": "common.schema.json#/$defs/longText" },
+          "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/evidence" } },
+          "status": { "enum": ["OPEN"] }
+        }
+      }
+    }
+  }
+}

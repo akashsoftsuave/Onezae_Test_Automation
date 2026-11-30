@@ -1,0 +1,3 @@
+- textbox "Email/Username*"
+- textbox "Password*"
+- button "Log In"

@@ -1,0 +1,57 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/manual-execution-results.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "manual-execution-results.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "executions", "summary"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "executions": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["testCaseId", "status", "expectedResult", "actualResult", "steps", "evidence", "defectIds"],
+        "properties": {
+          "testCaseId": { "$ref": "common.schema.json#/$defs/testCaseId" },
+          "status": { "$ref": "common.schema.json#/$defs/testStatus" },
+          "startedAt": { "$ref": "common.schema.json#/$defs/isoTime" },
+          "finishedAt": { "$ref": "common.schema.json#/$defs/isoTime" },
+          "expectedResult": { "$ref": "common.schema.json#/$defs/longText" },
+          "actualResult": { "type": "string", "maxLength": 4000 },
+          "steps": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["n", "actual", "status"],
+              "properties": {
+                "n": { "type": "integer", "minimum": 1 },
+                "actual": { "type": "string", "maxLength": 1000 },
+                "status": { "$ref": "common.schema.json#/$defs/testStatus" }
+              }
+            }
+          },
+          "evidence": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/evidence" }, "maxItems": 20 },
+          "defectIds": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/defectId" } },
+          "blockedReason": { "type": "string", "maxLength": 1000 }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "pass", "fail", "blocked", "notExecuted"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "pass": { "type": "integer", "minimum": 0 },
+        "fail": { "type": "integer", "minimum": 0 },
+        "blocked": { "type": "integer", "minimum": 0 },
+        "notExecuted": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
