@@ -90,6 +90,8 @@ test('hand-over (the REAL launcher text in a real shell): the orchestrator start
     assert.deepEqual(seen.startedWith, [], `${job}: the orchestrator was STARTED without any QA credential in its environment`);
     assert.deepEqual(seen.received, qaNames.sort(), `${job}: it received exactly its credentials over stdin`);
     if (qaNames.includes('QA_ADMIN_PASSWORD')) assert.deepEqual(seen.afterHandover, { QA_ADMIN_EMAIL: EMAIL, QA_ADMIN_PASSWORD: PASSWORD }, 'trusted code can use them');
+    assert.equal(seen.stdinStillOpen, true, `${job}: the hand-over must not close stdin (fd 0)`);
+    assert.equal(seen.spawnSyncOk, true, `${job}: a child process spawned after the hand-over works (on Linux a closed fd 0 aborts here with exit 134)`);
     assert.equal(seen.claudeStatus, 'OK');
     const [probe] = fs.readFileSync(probeOut, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     for (const view of [probe.self, probe.subprocess]) {
@@ -116,4 +118,35 @@ test('settings: file tools are confined to the working directory in every stage,
 test('child environment: a credential-looking name under the configuration prefix is never forwarded', () => {
   const env = buildChildEnv({ PATH: '/bin', AI_QA_ALLOWED_HOST_PATTERNS: 'a', AI_QA_X_TOKEN: 't', AI_QA_Y_PASSWORD: 'p', AI_QA_Z_API_KEY: 'k', AI_QA_COOKIE_JAR: 'c', AI_QA_MODEL: 'm' }, { forward: {} });
   assert.deepEqual(Object.keys(env).filter((k) => k.startsWith('AI_QA_')).sort(), ['AI_QA_ALLOWED_HOST_PATTERNS', 'AI_QA_MODEL']);
+});
+
+test('hand-over never closes a standard descriptor (regression: "uv__close: Assertion \'fd > STDERR_FILENO\' failed", exit 134, job 8)', () => {
+  const closed = [];
+  const original = fs.closeSync;
+  fs.closeSync = (fd) => { closed.push(fd); return original(fd); };
+  try {
+    const env = {};
+    const received = receiveSecrets({ argv: ['--secrets-stdin'], env, read: () => `QA_ADMIN_EMAIL=${b64(EMAIL)}\nQA_ADMIN_PASSWORD=${b64(PASSWORD)}\n` });
+    assert.deepEqual(received.sort(), ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD']);
+    assert.equal(env.QA_ADMIN_PASSWORD, PASSWORD);
+  } finally {
+    fs.closeSync = original;
+  }
+  assert.deepEqual(closed, [], 'no descriptor is closed by the hand-over (closing fd 0 frees it for the next pipe, and libuv aborts when that pipe is closed)');
+  assert.ok(!/closeSync\s*\(|\.close\s*\(\s*[012]\s*\)/.test(fs.readFileSync(path.join(REPO_ROOT, 'ai-qa', 'lib', 'secret-handover.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')), 'the module contains no descriptor close at all');
+});
+
+test('hand-over (real process): stdin is still open after the hand-over and children spawned afterwards run normally', { skip: !haveBash && 'bash not available' }, () => {
+  const script = `const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const { receiveSecrets } = require(${JSON.stringify(posix(path.join(REPO_ROOT, 'ai-qa', 'lib', 'secret-handover.js')))});
+const names = receiveSecrets();
+let open = true; try { fs.fstatSync(0); } catch { open = false; }
+const child = spawnSync(process.execPath, ['-e', 'process.stdout.write("ok")'], { encoding: 'utf8' });
+process.stdout.write(JSON.stringify({ names, open, child: child.stdout, status: child.status }));`;
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aiqa-stdin-')), 'probe.js');
+  fs.writeFileSync(file, script);
+  const run = spawnSync(process.execPath, [file, '--secrets-stdin'], { input: `QA_ADMIN_EMAIL=${b64(EMAIL)}\n`, encoding: 'utf8' });
+  assert.equal(run.status, 0, `exit ${run.status} (134 = the libuv abort): ${run.stderr}`);
+  assert.deepEqual(JSON.parse(run.stdout), { names: ['QA_ADMIN_EMAIL'], open: true, child: 'ok', status: 0 });
 });

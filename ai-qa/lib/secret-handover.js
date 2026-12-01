@@ -34,7 +34,7 @@ function parseHandover(text) {
 }
 
 /**
- * When `--secrets-stdin` is present, reads the hand-over from stdin, closes stdin and assigns the values to `env` (runtime only).
+ * When `--secrets-stdin` is present, reads the hand-over from stdin (leaving stdin OPEN, see the note below) and assigns the values to `env` (runtime only).
  * Returns the NAMES received (never the values). Without the flag nothing is read: scripts keep working with credentials in the
  * environment (local development, tests).
  */
@@ -44,7 +44,11 @@ function receiveSecrets({ argv = process.argv.slice(2), env = process.env, read 
   try { text = read(); } catch { text = ''; }
   const secrets = parseHandover(text);
   Object.assign(env, secrets);
-  try { fs.closeSync(0); } catch { /* already closed */ }
+  // NEVER close fd 0 (or 1, 2). Closing stdin frees descriptor 0, the next pipe libuv creates (the stdio pipes of ANY child process spawned
+  // afterwards) is then assigned descriptor 0, and closing that handle trips libuv's `uv__close: Assertion 'fd > STDERR_FILENO' failed`
+  // (SIGABRT, exit 134). That is the job 8 failure. The hand-over pipe is already drained, so nothing readable is left on it; only if stdin was a
+  // regular (already unlinked) file is its content wiped, in place.
+  try { if (fs.fstatSync(0).isFile()) fs.ftruncateSync(0, 0); } catch { /* a pipe or a closed stdin: nothing to wipe */ }
   return Object.keys(secrets);
 }
 

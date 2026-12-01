@@ -88,3 +88,9 @@ When you upgrade `@playwright/test`, change the two override versions to the sam
 ## GitHub Pages job skipped
 
 The deploy job runs only when the workflow ref is the default branch (`github.ref == refs/heads/<default_branch>`), the run was not cancelled and the test job was not skipped. A run started with *Run workflow* on any other branch therefore never deploys; the run summary now states `GitHub Pages | NOT deployed: <ref> is not the default branch`. The deploy decision no longer reads a job output, and `deploy-pages` can only publish the `github-pages` artifact, which is uploaded solely after the sanitise-and-verify step succeeded.
+
+## `uv__close: Assertion 'fd > STDERR_FILENO' failed` / exit code 134 in a step that starts an orchestrator
+
+Symptom: the manual stage, the scoped execution (job 8) or the review-correction loop (job 9b) aborts with `uv__close: Assertion 'fd > STDERR_FILENO' failed` and exit code 134 (SIGABRT) at the first child process it starts.
+Cause (fixed): the credential hand-over (`ai-qa/lib/secret-handover.js`) closed stdin (`fs.closeSync(0)`) after reading the credentials. Descriptor 0 then became free, the next pipe libuv created for a child process was assigned descriptor 0, and closing that
+handle trips libuv's assertion. The hand-over must never close descriptor 0, 1 or 2 (`credential-handover.test.js` guards this; the abort itself only occurs on Linux/macOS, so Windows runs of the old code did not show it).

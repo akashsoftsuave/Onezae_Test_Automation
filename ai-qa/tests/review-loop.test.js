@@ -44,9 +44,23 @@ const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const readText = (file) => fs.readFileSync(file, 'utf8');
 
 // ------------------------------------------------------------------ the real pipeline up to the first review
-function run(proj, script, args, env) {
+/**
+ * The workflow starts the orchestrators that hold QA credentials WITHOUT them in their environment and pipes them over stdin (`--secrets-stdin`, lib/secret-handover.js).
+ * `handover` reproduces that for a real script: the QA variables are removed from the environment and sent as NAME=base64 lines. Used for the executions that
+ * spawn Cucumber afterwards (the step that aborted in CI with `uv__close: Assertion 'fd > STDERR_FILENO' failed` when the hand-over closed stdin).
+ */
+function withHandover(env, args) {
+  const names = ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD'];
+  const stripped = { ...env };
+  for (const name of names) delete stripped[name];
+  const lines = names.map((n) => `${n}=${Buffer.from(env[n]).toString('base64')}`);
+  return { env: stripped, args: [...args, '--secrets-stdin'], input: `${lines.join('\n')}\n` };
+}
+
+function run(proj, script, args, env, input) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(proj.dir, script), ...args], { cwd: proj.dir, env });
+    child.stdin.end(input === undefined ? undefined : input);
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -72,7 +86,12 @@ async function pipelineToFirstReview(scenario) {
   const app = await startLoginApp();
   const env = pipelineEnv(proj, app, scenario);
   const steps = {};
-  const sh = async (name, script, args, extra = {}) => { steps[name] = await run(proj, script, args, { ...env, ...extra }); return steps[name]; };
+  const sh = async (name, script, args, extra = {}, handover = false) => {
+    const merged = { ...env, ...extra };
+    const h = handover ? withHandover(merged, args) : { env: merged, args, input: undefined };
+    steps[name] = await run(proj, script, h.args, h.env, h.input);
+    return steps[name];
+  };
   await sh('parse', 'ai-qa/scripts/parse-issue.js', ['--body-file', POC_BODY, '--number', '7', '--author', 'octocat', '--repository', 'acme/onezae', '--run-id', '4242', '--sha', proj.sha, '--skip-github']);
   await sh('manual', 'ai-qa/scripts/run-stage.js', ['--stage', 'manual', '--browser-mode', 'controlled-adapter']);
   await sh('sanitizeManual', 'ai-qa/scripts/sanitize-dir.js', ['--dir', 'ai-qa-out/manual']);
@@ -82,7 +101,7 @@ async function pipelineToFirstReview(scenario) {
   const patch = path.join(proj.dir, 'ai-qa-out', 'automation', 'automation.patch');
   proj.git('checkout', '--', '.'); // the workflow applies the verified patch on a clean checkout
   if (fs.existsSync(patch) && fs.statSync(patch).size > 0) proj.git('apply', patch);
-  await sh('execute', 'ai-qa/scripts/run-scoped-tests.js', []);
+  await sh('execute', 'ai-qa/scripts/run-scoped-tests.js', [], {}, true); // credentials over stdin, exactly as job 8 starts it
   await sh('review', 'ai-qa/scripts/run-stage.js', ['--stage', 'review']);
   await sh('validateReview', 'ai-qa/scripts/validate-artifacts.js', ['--stage', 'review']);
   await sh('outcome', 'ai-qa/scripts/review-status.js', []);
@@ -226,7 +245,7 @@ test('e2e: the first review asks for changes; a trusted integrity result replace
     const originalPatch = readText(r.out('execution', 'final.patch'));
 
     // ---- the real loop: real correction/review sessions (fake binary), real Cucumber re-execution -------------------------------
-    const loop = await r.sh('loop', 'ai-qa/scripts/review-correct-loop.js', []);
+    const loop = await r.sh('loop', 'ai-qa/scripts/review-correct-loop.js', [], {}, true); // credentials over stdin, exactly as job 9b starts it
     assert.equal(loop.status, 0, loop.out);
     assert.match(loop.out, /review loop: APPROVED; final verdict APPROVED; attempts 1\/2/);
     const summary = readJson(r.out('review-loop', 'review-loop-summary.json'));
@@ -695,7 +714,8 @@ test('e2e: two real correction attempts that do not satisfy the reviewer end UNR
   const env = pipelineEnv({ dir: proj.dir }, app, 'loop-exhausted');
   const sh = (script, args, extra = {}) => run({ dir: proj.dir }, script, args, { ...env, ...extra });
   try {
-    const loop = await sh('ai-qa/scripts/review-correct-loop.js', []);
+    const h = withHandover(env, []);
+    const loop = await run({ dir: proj.dir }, 'ai-qa/scripts/review-correct-loop.js', h.args, h.env, h.input);
     assert.equal(loop.status, 0, loop.out);
     assert.match(loop.out, /review loop: UNRESOLVED; final verdict CHANGES_REQUIRED; attempts 2\/2/);
     const summary = readJson(proj.out('review-loop', 'review-loop-summary.json'));
