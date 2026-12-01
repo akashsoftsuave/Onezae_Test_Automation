@@ -1,0 +1,139 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 3,
+    "runId": "46619169750",
+    "commitSha": "c0b0c34623fc6bfe88dc804c9533d07e5b82d476",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "status": "APPROVED",
+  "summary": "Five requirements (REQ-LOGIN-001..005) are each mapped to a manual case, a manual PASS and an existing AdminLogin.feature scenario (@LOGIN-001..005). The automation stage correctly chose NO_CHANGES_EXISTING_COVERAGE and final.patch is empty. The scoped run passed 5/5 with no corrections. Manual PASS evidence matches the audit log sequence. Pre-existing violations in AdminLogin.steps.js and AdminLoginPage.js are reported but do not block. Limitation: the Bash tool was denied in this review session, so validate-artifacts.js and the manifest hash comparison were not run by the reviewer.",
+  "checks": [
+    {
+      "id": "REQUIREMENT_COVERAGE",
+      "name": "Requirement coverage",
+      "result": "PASS",
+      "evidence": "All 5 requirements have a test case, manual execution and an automation COVERED mapping."
+    },
+    {
+      "id": "MANUAL_EXECUTION_EVIDENCE",
+      "name": "Manual execution evidence",
+      "result": "PASS",
+      "evidence": "Observation auditSeq values 1-32 and tool names match browser-audit.jsonl; actual results are consistent with the observation summaries. Audit seq 8/9 type calls have no result entries but were retried at seq 11/12 and the later observations cite only those."
+    },
+    {
+      "id": "TRACEABILITY",
+      "name": "Manual to automation traceability",
+      "result": "PASS",
+      "evidence": "automation-result.json coverage maps each MTC to a feature scenario whose steps assert the same outcomes (verified against features/AdminLogin.feature lines 6-48)."
+    },
+    {
+      "id": "SKILL_COMPLIANCE",
+      "name": "Strict Automation Review compliance",
+      "result": "PASS",
+      "evidence": "No code changed (empty final.patch, filesChanged empty); new code cannot violate the rules."
+    },
+    {
+      "id": "PAGE_OBJECT_QUALITY",
+      "name": "Page Object quality",
+      "result": "NOT_APPLICABLE",
+      "evidence": "No Page Object changes; pre-existing deviation reported as a finding."
+    },
+    {
+      "id": "STEP_DEFINITION_QUALITY",
+      "name": "Step definition quality",
+      "result": "NOT_APPLICABLE",
+      "evidence": "No step changes; pre-existing deviations reported as findings."
+    },
+    {
+      "id": "BDD_CORRECTNESS",
+      "name": "BDD correctness",
+      "result": "NOT_APPLICABLE",
+      "evidence": "No feature changes; existing scenarios are business-readable and independent."
+    },
+    {
+      "id": "DUPLICATE_TESTS",
+      "name": "Duplicate tests",
+      "result": "PASS",
+      "evidence": "No new scenarios added; mapped scenarios genuinely assert the required behaviour."
+    },
+    {
+      "id": "ASSERTION_QUALITY",
+      "name": "Assertion quality",
+      "result": "PASS",
+      "evidence": "No assertions modified; execution passed 5/5 on attempt 0."
+    },
+    {
+      "id": "SECURITY_COMPLIANCE",
+      "name": "Security compliance",
+      "result": "PASS",
+      "evidence": "Credentials referenced by name only in the artifacts read; patch is empty so no forbidden files. Not an exhaustive scan of every execution artifact."
+    },
+    {
+      "id": "ARTIFACT_INTEGRITY",
+      "name": "Artifact integrity",
+      "result": "NOT_APPLICABLE",
+      "evidence": "Could not be verified: shell execution was denied in this session, so manifest hashes and validate-artifacts.js were not run. Cross-file IDs and meta values were checked by reading and are consistent."
+    }
+  ],
+  "findings": [
+    {
+      "severity": "MEDIUM",
+      "kind": "AUTOMATION_QUALITY",
+      "file": "step_definitions/AdminLogin.steps.js",
+      "line": 26,
+      "issue": "Steps contain assertions, direct locator-field reads and inline data generation instead of only delegating.",
+      "impact": "Violates the step-definition gate; reduces maintainability.",
+      "fix": "Move assertions and data generation into Page Object or flow methods in a separate refactor.",
+      "preExisting": true
+    },
+    {
+      "severity": "MEDIUM",
+      "kind": "AUTOMATION_QUALITY",
+      "file": "pages/AdminLoginPage.js",
+      "line": 140,
+      "issue": "page.locator('body') is created inside isAuthenticatedNavigationVisible rather than in the constructor.",
+      "impact": "Violates the constructor-only locator rule.",
+      "fix": "Declare the locator as a constructor field.",
+      "preExisting": true
+    },
+    {
+      "severity": "LOW",
+      "kind": "PROCESS",
+      "file": "ai-qa-out/manual/requirements.json",
+      "issue": "REQ-LOGIN-005 notes that whether failure feedback must be identical for unknown and wrong-password identifiers is unspecified.",
+      "impact": "Possible user-enumeration policy question; not a defect.",
+      "fix": "CLARIFICATION REQUIRED: Product/BA to state the expected wording policy.",
+      "preExisting": false
+    }
+  ],
+  "requirementCoverage": [
+    {
+      "requirementId": "REQ-LOGIN-001",
+      "covered": true,
+      "note": "MTC-LOGIN-001 / @LOGIN-001"
+    },
+    {
+      "requirementId": "REQ-LOGIN-002",
+      "covered": true,
+      "note": "MTC-LOGIN-002 / @LOGIN-002"
+    },
+    {
+      "requirementId": "REQ-LOGIN-003",
+      "covered": true,
+      "note": "MTC-LOGIN-003 / @LOGIN-003"
+    },
+    {
+      "requirementId": "REQ-LOGIN-004",
+      "covered": true,
+      "note": "MTC-LOGIN-004 / @LOGIN-004"
+    },
+    {
+      "requirementId": "REQ-LOGIN-005",
+      "covered": true,
+      "note": "MTC-LOGIN-005 / @LOGIN-005"
+    }
+  ],
+  "applicationDefectsAcknowledged": []
+}

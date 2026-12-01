@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 3,
+    "runId": "46619169750",
+    "commitSha": "c0b0c34623fc6bfe88dc804c9533d07e5b82d476",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "decision": "NO_CHANGES_EXISTING_COVERAGE",
+  "coverage": [
+    {
+      "testCaseId": "MTC-LOGIN-001",
+      "requirementIds": [
+        "REQ-LOGIN-001"
+      ],
+      "status": "COVERED",
+      "featureFile": "features/AdminLogin.feature",
+      "scenarioName": "Display the required login controls",
+      "tags": [
+        "@Regression",
+        "@LOGIN-001",
+        "@Login"
+      ],
+      "stepFile": "step_definitions/AdminLogin.steps.js",
+      "pageObjectMethods": [
+        "AdminLoginPage.openLogin"
+      ],
+      "rationale": "The existing scenario opens the login page and asserts the Email/Username* textbox, Password* textbox and Log In button are visible."
+    },
+    {
+      "testCaseId": "MTC-LOGIN-002",
+      "requirementIds": [
+        "REQ-LOGIN-002"
+      ],
+      "status": "COVERED",
+      "featureFile": "features/AdminLogin.feature",
+      "scenarioName": "Reject blank credentials with visible validation",
+      "tags": [
+        "@SupplementalUsability",
+        "@LOGIN-002"
+      ],
+      "stepFile": "step_definitions/AdminLogin.steps.js",
+      "pageObjectMethods": [
+        "AdminLoginPage.submitBlankCredentialsOnce",
+        "AdminLoginPage.isLoginPageVisible",
+        "AdminLoginPage.getVisibleValidationFeedback"
+      ],
+      "rationale": "Submits both fields empty, asserts the login page remains and visible required-field feedback is shown."
+    },
+    {
+      "testCaseId": "MTC-LOGIN-003",
+      "requirementIds": [
+        "REQ-LOGIN-003"
+      ],
+      "status": "COVERED",
+      "featureFile": "features/AdminLogin.feature",
+      "scenarioName": "Authenticate with a valid QA email and password",
+      "tags": [
+        "@Regression",
+        "@LOGIN-003",
+        "@Login",
+        "@SensitiveArtifacts"
+      ],
+      "stepFile": "step_definitions/AdminLogin.steps.js",
+      "pageObjectMethods": [
+        "AdminLoginPage.authenticateAndWaitForLanding",
+        "AdminLoginPage.isAtLandingPage",
+        "AdminLoginPage.isAuthenticatedNavigationVisible",
+        "AdminLoginPage.isLoginFormGone"
+      ],
+      "rationale": "Logs in with QA_ADMIN_EMAIL/QA_ADMIN_PASSWORD, asserts the configured dashboard, authenticated navigation and absence of the login form."
+    },
+    {
+      "testCaseId": "MTC-LOGIN-004",
+      "requirementIds": [
+        "REQ-LOGIN-004"
+      ],
+      "status": "COVERED",
+      "featureFile": "features/AdminLogin.feature",
+      "scenarioName": "Reject a known QA email or username with an incorrect password",
+      "tags": [
+        "@Regression",
+        "@LOGIN-004",
+        "@Login",
+        "@SensitiveArtifacts"
+      ],
+      "stepFile": "step_definitions/AdminLogin.steps.js",
+      "pageObjectMethods": [
+        "AdminLoginPage.submitCredentialsOnce",
+        "AdminLoginPage.waitForAuthenticationFailure",
+        "AdminLoginPage.isAuthenticationFailureFeedbackVisible",
+        "AdminLoginPage.isAuthenticatedNavigationVisible"
+      ],
+      "rationale": "Known admin identifier with a random wrong password; asserts login page remains, failure feedback is visible and no authenticated navigation."
+    },
+    {
+      "testCaseId": "MTC-LOGIN-005",
+      "requirementIds": [
+        "REQ-LOGIN-005"
+      ],
+      "status": "COVERED",
+      "featureFile": "features/AdminLogin.feature",
+      "scenarioName": "Reject an unregistered synthetic identifier",
+      "tags": [
+        "@Regression",
+        "@LOGIN-005",
+        "@Login"
+      ],
+      "stepFile": "step_definitions/AdminLogin.steps.js",
+      "pageObjectMethods": [
+        "AdminLoginPage.submitCredentialsOnce",
+        "AdminLoginPage.waitForAuthenticationFailure",
+        "AdminLoginPage.isAuthenticationFailureFeedbackVisible",
+        "AdminLoginPage.isAuthenticatedNavigationVisible"
+      ],
+      "rationale": "Reserved example.invalid identifier with a random password; asserts the same rejection outcomes."
+    }
+  ],
+  "filesChanged": [],
+  "executionTags": [
+    "@LOGIN-001",
+    "@LOGIN-002",
+    "@LOGIN-003",
+    "@LOGIN-004",
+    "@LOGIN-005"
+  ],
+  "executionPaths": [
+    "features/AdminLogin.feature"
+  ],
+  "duplicateFindings": [
+    "Scenario LOGIN-006 (session refresh) is outside the five requested cases and is not mapped; no duplicates among the requested scenarios."
+  ],
+  "preExistingViolations": [
+    {
+      "file": "step_definitions/AdminLogin.steps.js",
+      "line": 26,
+      "rule": "Step definitions must only delegate; no assertions",
+      "note": "Assertions (node:assert) are made inside step bodies, including direct reads of locator fields (emailUsernameInput, passwordInput, logInButton) at lines 26-48."
+    },
+    {
+      "file": "step_definitions/AdminLogin.steps.js",
+      "line": 61,
+      "rule": "No data generation or business logic in step definitions",
+      "note": "Random password/identifier generation and env lookups are done inline in steps (lines 55-74, 94-98)."
+    },
+    {
+      "file": "pages/AdminLoginPage.js",
+      "line": 140,
+      "rule": "Locators only in constructors",
+      "note": "page.locator('body') is created inside isAuthenticatedNavigationVisible."
+    }
+  ],
+  "notes": [
+    "Browser tests were not run here (no credentials by design); only static analysis was performed."
+  ]
+}
