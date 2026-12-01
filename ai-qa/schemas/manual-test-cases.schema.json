@@ -43,7 +43,7 @@
               "properties": {
                 "name": { "$ref": "common.schema.json#/$defs/shortText" },
                 "kind": { "enum": ["secret-reference", "generated-synthetic", "literal-nonsensitive"] },
-                "secretName": { "enum": ["QA_ADMIN_EMAIL", "QA_ADMIN_PASSWORD"] },
+                "secretName": { "enum": ["QA_ADMIN_EMAIL", "QA_ADMIN_PASSWORD", "QA_RIDER_PHONE", "QA_DRIVER_PHONE"] },
                 "description": { "type": "string", "maxLength": 300 }
               }
             }

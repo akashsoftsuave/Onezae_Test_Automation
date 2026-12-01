@@ -34,10 +34,29 @@ const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
 const PHONE = /(?<![\w.])(?:\+\d{1,3}[\s-]?\d{6,12}|[6-9]\d{9}|\(\d{3}\)\s?\d{3}-\d{4})(?![\w.])/g;
 const STORAGE_STATE_HINT = /"(?:cookies|origins)"\s*:\s*\[/;
 
+/**
+ * Approved SYMBOLIC credential references. Agents write these NAMES into artifacts; the browser layer
+ * substitutes the real value at runtime. They are plain identifiers and never match a sensitive pattern.
+ */
+const SYMBOLIC_CREDENTIAL_NAMES = ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD', 'QA_RIDER_PHONE', 'QA_DRIVER_PHONE'];
+
+/** Accepts plain values or { name, value } pairs. Names (never values) may appear in diagnostics. */
+function secretEntries(secretValues) {
+  const seen = new Set();
+  const entries = [];
+  for (const item of secretValues || []) {
+    const value = typeof item === 'string' ? item : item && item.value;
+    const name = typeof item === 'string' ? undefined : item && item.name;
+    if (typeof value !== 'string' || value.length < 4 || seen.has(value)) continue;
+    seen.add(value);
+    entries.push({ name, value });
+  }
+  // Longest first so a secret that contains another is replaced whole.
+  return entries.sort((a, b) => b.value.length - a.value.length);
+}
+
 function usableSecrets(secretValues) {
-  return [...new Set((secretValues || []).filter((v) => typeof v === 'string' && v.length >= 4))]
-    // Longest first so a secret that contains another is replaced whole.
-    .sort((a, b) => b.length - a.length);
+  return secretEntries(secretValues).map((e) => e.value);
 }
 
 function escapeRegExp(value) {
@@ -64,8 +83,8 @@ function redactText(input, { secretValues = [], redactEmails = true, redactPhone
 function findSensitive(input, { secretValues = [], checkEmails = true, checkPhones = true } = {}) {
   const text = String(input ?? '');
   const findings = [];
-  for (const secret of usableSecrets(secretValues)) {
-    if (text.includes(secret)) findings.push({ type: 'configured-secret', detail: 'a configured secret value is present' });
+  for (const { name, value } of secretEntries(secretValues)) {
+    if (text.includes(value)) findings.push({ type: 'configured-secret', ...(name ? { secretName: name } : {}), detail: 'a configured secret value is present' });
   }
   for (const { name, regex } of TOKEN_PATTERNS) {
     regex.lastIndex = 0;
@@ -98,4 +117,4 @@ function sanitizeUrl(value) {
   }
 }
 
-module.exports = { REDACTED, redactText, findSensitive, sanitizeUrl, SAFE_EMAIL_DOMAINS };
+module.exports = { REDACTED, redactText, findSensitive, sanitizeUrl, SAFE_EMAIL_DOMAINS, SYMBOLIC_CREDENTIAL_NAMES, secretEntries };

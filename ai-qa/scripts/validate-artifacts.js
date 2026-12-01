@@ -20,6 +20,7 @@ const { loadRunContext, configuredSecretValues } = require('../lib/run-context')
 const { buildManifest } = require('../lib/manifest');
 const { validate } = require('../lib/schemas');
 const { generateManualReports } = require('../lib/reports');
+const { appendStepSummary, annotate } = require('../lib/status');
 const { parseArgs, writeJson, REPO_ROOT } = require('../lib/util');
 
 function main() {
@@ -49,6 +50,16 @@ function main() {
   for (const w of warnings) console.log(`WARN  ${w}`);
   for (const e of errors) console.log(`ERROR ${e}`);
   console.log(`${stage} artifacts: ${errors.length === 0 ? 'VALID' : `INVALID (${errors.length} error(s))`}`);
+
+  if (args.finalize) {
+    // Visible on the run page even though the validation step itself is continue-on-error.
+    appendStepSummary([
+      `### ${stage} artifacts: ${errors.length === 0 ? 'PASSED' : 'INVALID'}`,
+      errors.length === 0 ? 'The artifacts passed schema, evidence, traceability and sensitive-data validation and may be handed to the next agent.' : 'The artifacts failed validation. **Downstream agents are blocked and these files are not published as validated inputs.**',
+      ...errors.slice(0, 20).map((e) => `- ${e.split('|').join('/').slice(0, 300)}`)
+    ]);
+    if (errors.length > 0) annotate('error', `${stage} artifacts are INVALID (${errors.length} error(s)). Downstream agents are blocked.`);
+  }
 
   if (args.finalize && stage === 'manual') {
     if (errors.length === 0) generateManualReports({ dir, data: outcome.data });

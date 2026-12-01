@@ -45,8 +45,8 @@ function createServer(browser) {
   server.registerTool('browser_snapshot', { description: 'Accessibility snapshot of the current page (secrets masked).', inputSchema: {} }, wrap(() => browser.snapshot()));
   server.registerTool('browser_click', { description: 'Click one element addressed by a semantic target.', inputSchema: { target: targetSchema } }, wrap(({ target }) => browser.click(target)));
   server.registerTool('browser_type', {
-    description: 'Type into one element. Pass `text` for synthetic data or `secretName` (QA_ADMIN_EMAIL | QA_ADMIN_PASSWORD) for approved credentials; never put credential values in `text`.',
-    inputSchema: { target: targetSchema, text: z.string().max(200).optional(), secretName: z.enum(['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD']).optional(), submit: z.boolean().optional() }
+    description: 'Type into one element. Pass `text` for synthetic data or `secretName` (QA_ADMIN_EMAIL | QA_ADMIN_PASSWORD | QA_RIDER_PHONE | QA_DRIVER_PHONE) for approved credentials; never put credential values in `text`.',
+    inputSchema: { target: targetSchema, text: z.string().max(200).optional(), secretName: z.enum(['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD', 'QA_RIDER_PHONE', 'QA_DRIVER_PHONE']).optional(), submit: z.boolean().optional() }
   }, wrap(({ target, text, secretName, submit }) => browser.type(target, { text, secretName, submit })));
   server.registerTool('browser_press_key', { description: `Press one key (${[...KEYS].join(', ')}).`, inputSchema: { key: z.string() } }, wrap(({ key }) => browser.pressKey(key)));
   server.registerTool('browser_wait_for', {
@@ -64,7 +64,7 @@ function loadSecrets() {
   const file = process.env.AI_QA_SECRETS_FILE;
   if (!file) return {};
   const parsed = dotenv.parse(fs.readFileSync(file));
-  const allowed = ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD'];
+  const allowed = ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD', 'QA_RIDER_PHONE', 'QA_DRIVER_PHONE'];
   return Object.fromEntries(Object.entries(parsed).filter(([name, value]) => allowed.includes(name) && value));
 }
 

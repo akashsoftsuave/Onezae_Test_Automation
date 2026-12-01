@@ -18,6 +18,7 @@ const path = require('node:path');
 const { runClaude, resolveAuth } = require('../lib/claude-runner');
 const { loadSchema, validate } = require('../lib/schemas');
 const { writeJson, parseArgs, REPO_ROOT } = require('../lib/util');
+const { appendStepSummary, annotate } = require('../lib/status');
 
 const MARKER_RE = /AI-QA-CLAUDE-MD-MARKER:\s*(\S+)/;
 
@@ -86,6 +87,14 @@ function expectedFacts() {
   writeJson(outFile, report);
   for (const c of checks) console.log(`[${c.status}] ${c.name}: ${c.detail}`);
   console.log(`Claude connectivity: ${overall}`);
+  // The job stays green on PENDING_CONFIGURATION (a missing secret is not a platform defect), so say it plainly where people look.
+  const shown = { PASS: 'PASSED', FAIL: 'FAILED', PENDING_CONFIGURATION: 'PENDING_CONFIGURATION' }[overall] || overall;
+  appendStepSummary([
+    `### Claude connectivity: ${shown}`,
+    overall === 'PASS' ? 'Authentication, repository access, CLAUDE.md discovery and structured output were verified.' : overall === 'PENDING_CONFIGURATION' ? '**Nothing was verified.** Claude credentials are not configured, so no agent stage will run until they are. Set the secret for the selected `AI_QA_AUTH_METHOD` (see docs/ai-qa/README.md).' : 'A verification check failed; agent stages will not run.',
+    ...checks.map((c) => `- ${c.status}: ${c.name}`)
+  ]);
+  if (overall === 'PENDING_CONFIGURATION') annotate('warning', 'Claude connectivity is PENDING_CONFIGURATION: credentials are not configured, nothing was verified and agent stages will not run.');
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `ok=${overall === 'PASS'}\nstatus=${overall}\n`);
   process.exitCode = overall === 'FAIL' ? 1 : 0;
 })().catch((error) => {

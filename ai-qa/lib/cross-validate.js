@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ARTIFACT_SCHEMAS, validate } = require('./schemas');
 const { findSensitive } = require('./sanitize');
+const { describeFinding } = require('./artifact-scan');
 const { listFiles, readJson, toPosix } = require('./util');
 
 const MANUAL_REQUIRED_FILES = [
@@ -270,8 +271,10 @@ function validateManualStage({ dir, runContext, maxScenarios = 5, maxBrowserActi
   if (fs.existsSync(quarantine)) {
     try {
       const report = readJson(quarantine);
-      for (const file of report.redactedFiles || []) errors.push(`${file}: required redaction before upload (the agent wrote sensitive content)`);
-      for (const file of report.removedFiles || []) errors.push(`${file}: removed before upload (forbidden or unknown artifact type)`);
+      // Safe provenance recorded by the quarantine step: detection category + JSON path (never a value).
+      const detail = (file) => (report.findings || []).filter((x) => x.file === file).slice(0, 6).map((x) => describeFinding(x).slice(0, 160)).join('; ');
+      for (const file of report.redactedFiles || []) errors.push(`${file}: required redaction before upload (the agent wrote sensitive content${detail(file) ? `: ${detail(file)}` : ''})`);
+      for (const file of report.removedFiles || []) errors.push(`${file}: removed before upload (forbidden or unknown artifact type${detail(file) ? `: ${detail(file)}` : ''})`);
     } catch {
       errors.push('sanitization-report.json is not valid JSON');
     }

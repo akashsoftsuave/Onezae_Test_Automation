@@ -32,6 +32,35 @@ Start with the **sticky comment** on the issue (blockers are listed there) and t
 | Local test failures (`npm run ai-qa:test`) about a browser | Chromium for Playwright not installed | `npx playwright install chromium` (set `AI_QA_BROWSER_CHANNEL=chrome` to use installed Chrome) |
 | Local `claude` not found on Windows | npm `.cmd` shim | the runner resolves `claude.exe` from `PATH`; or set `AI_QA_CLAUDE_BIN` |
 
+## Manual artifacts `INVALID`: "required redaction before upload"
+
+Seen in run 46594267005: job 6 failed with `requirements.json`, `manual-test-cases.json` and `manual-execution-results.json: required redaction before upload (the agent wrote sensitive content)`.
+
+**What it means.** The quarantine step (`sanitize-dir.js`, runs before every upload) rewrote those files in place because a sanitizer rule matched the text the agent wrote. The validator then reports every rewritten file as a leak, because a file that needed redaction means the agent put sensitive-looking content into an artifact. The content scan inside job 6 runs *after* the redaction, so it finds nothing left, and only the quarantine record remains.
+
+**Which rule, which field.** New runs record this (never the value) in the error and in `sanitization-report.json`:
+`requirements.json: required redaction before upload (…: email at $.requirements[0].description)`. For a run from before this was recorded, or to inspect one offline:
+
+```
+gh run download <run-id> -n ai-qa-manual-raw -D ai-qa-out/diagnose        # ai-qa-out/ is git-ignored
+node ai-qa/scripts/diagnose-redaction.js --dir ai-qa-out/diagnose
+```
+
+The original values are not recoverable from a sanitised artifact, and the tool never tries. For the old format the rule and field are reconstructed from the `[REDACTED_*]` markers; an `email` or `phone` marker is reported as `UNKNOWN` because only a person can say whether the redacted text was real data or realistic-looking test data. `configured-secret`, token and header markers are always genuine.
+
+**How it is prevented now.** The manual stage runs a local quality gate *before* upload (see SECURITY.md): it scans with the real secret values, and for e-mail/phone text in JSON artifacts it starts at most `maxArtifactCorrectionAttempts` (2) correction sessions that receive only file, JSON path and category. A leaked credential is never corrected: the stage is `INVALID` and downstream agents do not run.
+
+## Status words
+
+| Status | Meaning |
+|---|---|
+| `PASSED` | the stage ran and its checks succeeded |
+| `FAILED` | the stage ran and failed (tooling or runtime error) |
+| `BLOCKED` | not run, because an earlier stage did not succeed |
+| `PENDING_CONFIGURATION` | a required secret/setting is missing: **nothing was verified** (the Claude job stays green on purpose, so read its job summary or the annotation) |
+| `NOT_EXECUTED` | intentionally not run (for example `stop_after`) |
+| `INVALID` | the stage ran but its output failed validation and was not used |
+
 ## Recovery
 
 * Re-run only what you need with `workflow_dispatch` (`stop_after`: `preflight`, `manual`, `automation`, `full`). A re-run starts from the

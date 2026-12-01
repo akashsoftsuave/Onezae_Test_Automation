@@ -27,11 +27,19 @@ function loadRunContext(root = REPO_ROOT) {
   };
 }
 
-/** Secret values the pipeline knows about: used to scan every outgoing artifact. */
-function configuredSecretValues(env = process.env) {
-  return ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN']
-    .map((name) => env[name])
-    .filter((value) => typeof value === 'string' && value.length >= 4);
+/** Names of the secrets the pipeline knows about. QA_RIDER_PHONE / QA_DRIVER_PHONE are optional approved test inputs. */
+const SECRET_NAMES = ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD', 'QA_RIDER_PHONE', 'QA_DRIVER_PHONE', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'];
+
+/** { name, value } pairs. The NAME may appear in diagnostics; the value never may. */
+function configuredSecrets(env = process.env) {
+  return SECRET_NAMES
+    .map((name) => ({ name, value: env[name] }))
+    .filter((entry) => typeof entry.value === 'string' && entry.value.length >= 4);
 }
 
-module.exports = { OUT_ROOT, outPath, loadRunContext, configuredSecretValues };
+/** Secret values the pipeline knows about: used to scan every outgoing artifact. */
+function configuredSecretValues(env = process.env) {
+  return configuredSecrets(env).map((entry) => entry.value);
+}
+
+module.exports = { OUT_ROOT, outPath, loadRunContext, configuredSecretValues, configuredSecrets, SECRET_NAMES };

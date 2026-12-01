@@ -27,6 +27,21 @@ byte shown in the browser. The model may be manipulated by it (prompt injection)
 | Cost / runaway | per-stage `--max-turns`, `--max-budget-usd`, job timeouts, browser-action budget (guard + adapter), ≤ 2 corrections, one run per issue | `limits.json`, workflow | `runtime.test.js`, `pipeline.test.js` |
 | Retention | explicit `retention-days` (default 14) | workflow | `platform.test.js` |
 
+## Manual-artifact quality gate (added after run 46594267005)
+
+| Concern | Control | Enforcement | Test |
+|---|---|---|---|
+| The agent cannot self-check for secret *values* (it never has them) | after the agent finishes, `run-stage.js` runs the same validator as the CI gate **with the real configured secret values**, before anything is uploaded | `lib/artifact-gate.js` | `artifact-gate.test.js`, `e2e.test.js` |
+| Credential-class leaks (configured secret, API key, JWT, bearer, auth header, storage state, private key) | never "corrected": the stage is `INVALID`, the file is quarantined and redacted by the existing step, downstream agents do not run | `CREDENTIAL_CATEGORIES` | `artifact-gate.test.js`, e2e `leak-credential` |
+| Personal data (e-mail, phone) in JSON text fields | at most `maxArtifactCorrectionAttempts` (2) correction sessions in `manualCorrection`: no browser tool, ≤ 20 turns, ≤ $1 each, read-only audit log and screenshots; the request contains **file, JSON path and category only** | `claude-runner.js` policy, `limits.json` | `artifact-gate.test.js` |
+| A correction that falsifies evidence or results | after each session the pipeline proves nothing protected moved (browser audit log and screenshot bytes, ids, statuses, timestamps, evidence/defect/traceability references, ordering) and, for leak fixes, that **only the flagged fields** changed. Otherwise the pre-correction files are restored and the stage is `INVALID`. `FAIL` can never become `PASS`; failed cases cannot be dropped | `protectedFingerprint`, `changedPaths` | seven attack cases in `artifact-gate.test.js`, e2e `leak-bad-fix` |
+| Audit trail | `artifact-gate.json` records, per attempt, the outcome and the changed JSON **paths** (never values) and keeps the original findings | `runGateWithCorrections` | e2e `leak-manual` |
+| Detection provenance | `sanitization-report.json` lists file, JSON path and rule for every redaction; configured secrets are named by variable, never by value | `lib/quarantine.js`, `lib/artifact-scan.js` | `artifact-gate.test.js` |
+| Optional approved test inputs | `QA_RIDER_PHONE` / `QA_DRIVER_PHONE` are typed **by name** through the browser layer (like the admin credentials) and are also scanned for as secrets | guard, adapter, schema | `artifact-gate.test.js` |
+| Invalid output presented as approved | `ai-qa-manual-validated` is uploaded **only** when validation succeeded; a failed run uploads only `ai-qa-manual-validation-report` (manifest, gate history, quarantine report) | workflow | `artifact-gate.test.js` |
+
+Nothing above relaxes a sanitizer rule, disables the sanitizer or the validation job, or lets an unvalidated artifact reach the automation agent. If the local gate passes, the quarantine step and job 6 still run unchanged.
+
 ## Authentication options (Anthropic)
 
 | `AI_QA_AUTH_METHOD` | Credential | Notes |

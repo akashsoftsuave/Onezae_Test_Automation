@@ -31,6 +31,21 @@ Copy `meta` verbatim from `ai-qa-out/issue/issue-context.json` (issue number, ru
 - No password/token/cookie/auth header/email/phone anywhere; no `.zip`, `.webm`, `.har`, storage-state files; screenshots are PNG ≤ 2 MB.
 - Automation: every manual case has a coverage decision; `COVERED/PARTIAL/NEW` name a real feature file, an existing scenario name and tags; `executionTags` ⊆ coverage tags; `NO_CHANGES_EXISTING_COVERAGE` lists no changed files.
 
+## Sensitive data in artifacts (mandatory — the pipeline enforces it)
+Every artifact is scanned **with the real secret values** before upload. You do not have those values and cannot self-check for them, so be conservative. A leak never reaches the automation agent: the stage fails and the file is quarantined.
+
+**Approved symbolic references — the only way to name a credential or a personal test input:** `QA_ADMIN_EMAIL`, `QA_ADMIN_PASSWORD`, `QA_RIDER_PHONE`, `QA_DRIVER_PHONE`. Write the **name** (test data `kind: "secret-reference"`, `secretName`), type it through the browser tool by name, and never try to learn, echo or guess the value. The browser layer substitutes the real value at run time and shows you `<secret>NAME</secret>`; keeping that placeholder when you quote a response is fine.
+
+| Where | Do | Never |
+|---|---|---|
+| `requirements.json` | Describe behaviour: "a registered admin e-mail", "an unregistered phone number". Paraphrase issue text that contains addresses or numbers. | Copy an e-mail address, phone number, token or password from the issue, a reference document or the page. |
+| `manual-test-cases.json` test data | Credentials: `secret-reference` + `secretName`. Negative data: `generated-synthetic`, described as a pattern, with e-mails only on the reserved domain `example.invalid` (for example `unregistered-<random>@example.invalid`) and **no phone numbers at all** (use `QA_RIDER_PHONE` / `QA_DRIVER_PHONE` or "an unregistered phone number"). | Literal real or realistic addresses (`someone@company.com`), phone numbers, passwords. |
+| steps, `expected`, `actual`, `actualResult`, defects, observation `summary` | Quote UI labels and error/alert wording; describe data generally: "the profile shows the signed-in admin's e-mail address and name". | Reproduce what the page displays about people: names, e-mails, phone numbers, table rows, ride/user records, tokens in URLs. |
+| `snapshots/*.txt` | A short excerpt of the controls that matter. | Rows of data, account details, anything personal. |
+| anywhere | IDs (`REQ-…`, `MTC-…`, `OBS-…`, `DEF-…`), ISO timestamps, issue/run numbers, `auditSeq`, URLs reduced to origin + path. | URLs with query strings or fragments. |
+
+If a **correction request** is ever handed to you it lists file, JSON path and category only. Replace the content at exactly those paths with a symbolic reference or a general description. Do not touch any other field, any status, timestamp, ID, audit reference or evidence reference, and never turn a `FAIL` into a `PASS`.
+
 ## Validate
 ```
 node ai-qa/scripts/validate-artifacts.js --stage manual     --no-run-context

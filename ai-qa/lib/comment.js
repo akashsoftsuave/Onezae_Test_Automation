@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { redactText } = require('./sanitize');
 const { readJson } = require('./util');
+const { resolveStatus, ICON } = require('./status');
 
 const MAX_COMMENT_CHARS = 60000;
 const JOBS = [
@@ -17,7 +18,6 @@ const JOBS = [
   ['automation-execution', 'Scoped automation execution'],
   ['review-agent', 'Independent review agent']
 ];
-const ICON = { success: '✅', failure: '❌', cancelled: '⚪', skipped: '⏭️', PENDING_CONFIGURATION: '🟡' };
 
 const clip = (value, n = 300) => redactText(String(value ?? '')).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').slice(0, n);
 
@@ -33,17 +33,16 @@ function load(file) {
  * Renders the sticky issue comment. Every value is sanitised and length-capped because the data
  * originates from agents that processed untrusted content.
  */
-function renderComment({ issueNumber, runId, repository, serverUrl = 'https://github.com', needs = {}, outRoot, prUrl, branch, extraBlockers = [] }) {
+function renderComment({ issueNumber, runId, repository, serverUrl = 'https://github.com', needs = {}, outRoot, prUrl, branch, extraBlockers = [], stopAfter }) {
   const runUrl = `${serverUrl}/${repository}/actions/runs/${runId}`;
   const lines = [`<!-- ai-qa-run issue=${issueNumber} -->`, `## 🤖 AI QA workflow — run [${runId}](${runUrl})`, ''];
 
   lines.push('### Workflow status', '', '| Stage | Result |', '|---|---|');
   for (const [id, label] of JOBS) {
-    const pending = needs[id]?.outputs?.status === 'PENDING_CONFIGURATION';
-    const result = pending ? 'PENDING_CONFIGURATION' : (needs[id]?.result || 'skipped');
-    lines.push(`| ${label} | ${ICON[result] || ''} ${result} |`);
+    const status = resolveStatus(id, needs, { stopAfter });
+    lines.push(`| ${label} | ${ICON[status]} ${status} |`);
   }
-  lines.push('');
+  lines.push('', '_PASSED · FAILED · BLOCKED (an earlier stage did not succeed) · PENDING_CONFIGURATION (a required setting is missing; nothing was verified) · NOT_EXECUTED (intentionally not run) · INVALID (ran, but its output failed validation and was not used)_', '');
 
   const blockers = [...extraBlockers];
   for (const [file, label] of [['preflight/environment.json', 'Environment'], ['preflight/browser.json', 'Browser'], ['preflight/claude.json', 'Claude'], ['preflight/claude-browser.json', 'Claude→browser']]) {
@@ -59,7 +58,8 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
   const manual = path.join(outRoot, 'manual');
   const results = load(path.join(manual, 'manual-execution-results.json'));
   const cases = load(path.join(manual, 'manual-test-cases.json'));
-  const manifest = load(path.join(manual, 'artifact-manifest.json'));
+  // The validation report is uploaded on every run; the (full) validated artifact set only when validation passed.
+  const manifest = load(path.join(manual, 'artifact-manifest.json')) || load(path.join(outRoot, 'manual-report', 'artifact-manifest.json'));
   const manualValid = Boolean(manifest && manifest.validation && manifest.validation.passed === true);
   if (manifest && !manualValid) {
     lines.push('### Manual test results', '', '⚠️ The manual-testing artifacts **failed validation**, so their content is withheld from this comment (the raw run is available to maintainers in the workflow artifacts).', '', ...(manifest.validation.errors || []).slice(0, 8).map((e) => `- ${clip(e, 240)}`), '');

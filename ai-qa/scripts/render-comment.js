@@ -18,7 +18,8 @@ const body = renderComment({
   needs,
   outRoot: path.resolve(REPO_ROOT, args['out-root'] || 'ai-qa-out'),
   prUrl: args['pr-url'] || undefined,
-  branch: args.branch || undefined
+  branch: args.branch || undefined,
+  stopAfter: process.env.AI_QA_STOP_AFTER || undefined
 });
 fs.writeFileSync(path.resolve(REPO_ROOT, args.out), body, 'utf8');
 console.log(`comment rendered (${body.length} chars)`);
