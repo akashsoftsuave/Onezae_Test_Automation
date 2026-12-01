@@ -16,8 +16,8 @@ const {
 const { chromium, firefox, webkit } = require('@playwright/test');
 const ScenarioContext = require('../utils/scenarioContext');
 const OnezaeApiClient = require('../utils/OnezaeApiClient');
-const AdminLoginPage = require('../pages/AdminLoginPage');
-const DashboardPage = require('../pages/DashboardPage');
+const syntheticData = require('./syntheticData');
+const testRecords = require('./testRecords');
 
 setDefaultTimeout(60000);
 
@@ -30,6 +30,19 @@ class AutomationWorld {
     this.attach = options.attach;
     this.log = options.log;
     this.parameters = options.parameters;
+    this.pageObjects = new Map();
+  }
+
+  /**
+   * Scenario-scoped Page Object factory. The framework knows no application page: step definitions ask for the page objects
+   * they need (`this.pageObject(CustomersPage)`), so an empty `pages/` directory is a valid baseline and a Page Object is created
+   * at most once per scenario, on the scenario's own browser page.
+   */
+  pageObject(PageObjectClass) {
+    if (typeof PageObjectClass !== 'function') throw new TypeError('pageObject() needs a Page Object class');
+    if (!this.page) throw new Error('pageObject() is only available inside a scenario (the browser page is created by the Before hook)');
+    if (!this.pageObjects.has(PageObjectClass)) this.pageObjects.set(PageObjectClass, new PageObjectClass(this.page));
+    return this.pageObjects.get(PageObjectClass);
   }
 }
 
@@ -75,6 +88,22 @@ function requiresApiScenario(pickle) {
   return pickle.tags.some((tag) =>
     ['@APIUI', '@ActiveRides', '@RIDE_ACTIVE_001'].includes(tag.name)
   );
+}
+
+/**
+ * Test-data lifecycle (support/testRecords.js): removes and verifies every synthetic record the scenario created and left behind.
+ * Runs while the page is still open. Never throws; returns the error that must fail the scenario (or null).
+ */
+async function cleanupSyntheticRecords(world) {
+  try {
+    const report = await testRecords.cleanupAll();
+    if (report.cleaned.length > 0) world.log(`Test-data cleanup: removed ${report.cleaned.map((r) => `${r.module} ${r.name}`).join(', ')}`);
+    const failure = testRecords.cleanupError(report);
+    if (failure) world.log(failure.message);
+    return failure;
+  } catch (error) {
+    return error;
+  }
 }
 
 async function cleanupScenarioRide(world) {
@@ -135,6 +164,11 @@ BeforeAll(async function () {
 });
 
 Before(async function ({ pickle }) {
+  testRecords.begin();
+  // Approved synthetic fixtures (support/syntheticData.js): a scenario tagged @synthetic-<module>-<field> whose fixture is
+  // not provisioned fails HERE, before any browser or context exists, as SYNTHETIC_FIXTURE_UNAVAILABLE. The AI QA pipeline
+  // reports that as BLOCKED. It is never passed, skipped or pointed at other data.
+  syntheticData.assertScenarioFixtures(pickle.tags.map((tag) => tag.name));
   this.scenarioContext = new ScenarioContext();
   if (requiresApiScenario(pickle)) {
     this.onezaeApiClient = new OnezaeApiClient(
@@ -154,13 +188,12 @@ Before(async function ({ pickle }) {
     })
   });
   this.page = await this.context.newPage();
-  this.adminLoginPage = new AdminLoginPage(this.page);
-  this.dashboardPage = new DashboardPage(this.page);
 });
 
 After(async function ({ pickle, result }) {
   const isSensitive = isSensitiveScenario(pickle);
   const failed = result?.status === Status.FAILED;
+  let cleanupFailure = null;
   const video = !isSensitive && this.page ? this.page.video() : undefined;
   const screenshotFile = path.join(
     artifacts.screenshots,
@@ -174,6 +207,7 @@ After(async function ({ pickle, result }) {
     }
   } finally {
     await cleanupScenarioRide(this);
+    cleanupFailure = await cleanupSyntheticRecords(this);
     try {
       if (this.context) await this.context.close();
     } finally {
@@ -196,6 +230,8 @@ After(async function ({ pickle, result }) {
       }
     }
   }
+  // Reported, never swallowed: a scenario whose synthetic records could not be removed (or verified gone) fails.
+  if (cleanupFailure) throw cleanupFailure;
 });
 
 AfterAll(async function () {

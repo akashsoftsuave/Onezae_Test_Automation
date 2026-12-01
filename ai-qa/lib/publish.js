@@ -3,85 +3,112 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { verifyPatch } = require('./patch-tools');
-const { readJson, REPO_ROOT } = require('./util');
+const { verifyPatch, meaningfulAutomationFiles } = require('./patch-tools');
+const { REPO_ROOT } = require('./util');
+
+const BRANCH_NAME = /^(?!-)(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._/-]{1,100}$/;
 
 /**
- * Publishing logic (branch + draft PR + issue comment). It runs in a dedicated job whose only
- * secret is the job-scoped GITHUB_TOKEN. It never merges, never closes the issue, and re-verifies
- * the patch itself instead of trusting the agent jobs.
+ * Where a generated pull request goes. The branch the workflow was run on is the branch whose code was checked out, tested
+ * and patched, so it is the ONLY legitimate pull-request base: generated automation is branched from it and proposed back
+ * into it (the clean POC branch in the POC, the default branch otherwise). Refusing any other base means a run on the POC
+ * branch can never open a pull request against `main`, and a run on `main` can never target some other branch.
+ */
+function assertPublishRouting({ baseBranch, checkoutRef, checkoutRefType }) {
+  if (typeof baseBranch !== 'string' || !BRANCH_NAME.test(baseBranch)) throw new Error('the pull-request base branch is missing or not a valid branch name');
+  if (checkoutRefType && checkoutRefType !== 'branch') throw new Error(`the workflow ran on a ${String(checkoutRefType).slice(0, 20)}, not a branch; a pull request needs a branch to branch from`);
+  if (checkoutRef && checkoutRef !== baseBranch) throw new Error(`the pull-request base "${baseBranch}" is not the branch the code was checked out from ("${String(checkoutRef).slice(0, 100)}")`);
+}
+
+/**
+ * Publishing mechanics (branch + commit + push + draft PR, and the sticky issue comment). It runs in a dedicated job
+ * whose only secret is the job-scoped GITHUB_TOKEN. It never merges, never closes the issue, and re-verifies the
+ * patch itself instead of trusting the agent jobs.
+ *
+ * WHETHER to publish code is decided elsewhere, once, by `decidePublishing` (publish-decision.js). This module only
+ * acts on that verdict. It never decides on its own, and QA reports are NEVER committed: they stay in the GitHub
+ * Actions artifacts and are referenced from the issue comment. The only thing that may ever be committed is the
+ * verified automation patch (paths restricted to the writable automation areas).
  */
 
-const REPORT_FILES = [
-  ['manual', 'requirement-analysis.md'], ['manual', 'manual-test-cases.md'], ['manual', 'defect-report.md'],
-  ['manual', 'traceability-matrix.json'], ['automation', 'traceability-matrix.json'], ['automation', 'automation-result.json'],
-  ['execution', 'execution-summary.json'], ['review', 'review-result.json']
-];
-
-function planPublish({ issueNumber, runId, repoRoot = REPO_ROOT, outRoot, writablePaths, reportRoot = 'docs/ai-qa/runs' }) {
+/**
+ * Plans the code publication. `plan.create` is true only when the eligibility decision said so AND the patch
+ * re-verifies and covers exactly the files the decision reported. Anything else is a plan that does nothing.
+ */
+function planPublish({ decision, issueNumber, runId, outRoot, writablePaths }) {
   if (!/^\d+$/.test(String(issueNumber)) || !/^[A-Za-z0-9._-]{1,40}$/.test(String(runId))) throw new Error('Invalid issue number or run id');
-  const branch = `ai-qa/issue-${issueNumber}-${runId}`;
-  const reportDir = `${reportRoot}/issue-${issueNumber}/run-${runId}`;
+  const plan = { create: false, branch: null, patch: null, reasons: [] };
+
+  if (!decision || decision.createPr !== true) {
+    plan.reasons.push(decision && decision.primaryReason ? decision.primaryReason.code : 'ELIGIBILITY_UNDETERMINED');
+    return plan;
+  }
+
   const patchFile = path.join(outRoot, 'execution', 'final.patch');
-  const plan = { branch, reportDir, patch: null, reports: [], reasons: [] };
-
-  if (fs.existsSync(patchFile) && fs.readFileSync(patchFile, 'utf8').trim().length > 0) {
-    const verdict = verifyPatch({ patchFile, allowedPrefixes: writablePaths });
-    if (verdict.problems.length > 0) plan.reasons.push(`patch rejected: ${verdict.problems.join('; ')}`);
-    else plan.patch = { file: patchFile, files: verdict.files };
+  if (!fs.existsSync(patchFile) || fs.readFileSync(patchFile, 'utf8').trim().length === 0) {
+    plan.reasons.push('the final patch is empty');
+    return plan;
   }
-
-  const manualManifest = path.join(outRoot, 'manual', 'artifact-manifest.json');
-  const manualValid = fs.existsSync(manualManifest) && readJson(manualManifest).validation?.passed === true;
-  if (manualValid) {
-    for (const [stage, name] of REPORT_FILES) {
-      const source = path.join(outRoot, stage, name);
-      if (fs.existsSync(source)) plan.reports.push({ source, target: `${reportDir}/${stage}-${name}` });
-    }
-  } else {
-    plan.reasons.push('manual artifacts were not validated; reports are not committed');
+  const verdict = verifyPatch({ patchFile, allowedPrefixes: writablePaths });
+  if (verdict.problems.length > 0) {
+    plan.reasons.push(`patch rejected: ${verdict.problems.join('; ')}`);
+    return plan;
   }
-  plan.meaningful = Boolean(plan.patch) || plan.reports.length > 0;
-  return plan;
+  if (meaningfulAutomationFiles(fs.readFileSync(patchFile, 'utf8')).length === 0) {
+    plan.reasons.push('the patch changes no automation source with real content (a pull request is only for meaningful automation changes)');
+    return plan;
+  }
+  const reported = new Set((decision.patch && decision.patch.files) || []);
+  if (verdict.files.length === 0 || verdict.files.length !== reported.size || !verdict.files.every((f) => reported.has(f))) {
+    plan.reasons.push('the patch does not match the files the eligibility decision approved');
+    return plan;
+  }
+  return { create: true, branch: `ai-qa/issue-${issueNumber}-${runId}`, patch: { file: patchFile, files: verdict.files }, reasons: [] };
 }
 
 function defaultExec(file, args, options = {}) {
   return execFileSync(file, args, { encoding: 'utf8', cwd: REPO_ROOT, maxBuffer: 16 * 1024 * 1024, ...options });
 }
 
-/** Executes the plan. `exec` is injectable so tests can assert every command without side effects. */
-function executePublish({ plan, issueNumber, runId, repository, baseBranch, title, bodyFile, commentFile, exec = defaultExec, repoRoot = REPO_ROOT, writablePaths, reportRoot = 'docs/ai-qa/runs', dryRun = false }) {
-  const result = { prUrl: null, branch: null, commentUrl: null, actions: [] };
+/**
+ * Executes the plan. `exec` is injectable so tests can assert every command without side effects.
+ * A plan that is not `create` performs NO action at all: no branch, no staging, no commit, no push, no PR API call.
+ */
+function executePublish({ plan, issueNumber, runId, repository, baseBranch, checkoutRef, checkoutRefType, checkoutSha, title, bodyFile, exec = defaultExec, dryRun = false }) {
+  const result = { prUrl: null, branch: null, actions: [] };
+  if (!plan || plan.create !== true || !plan.patch) return result;
+  // Before ANY git or GitHub action: the base must be the branch this run checked out (see assertPublishRouting).
+  assertPublishRouting({ baseBranch, checkoutRef, checkoutRefType });
+
   const run = (file, args, options) => {
     result.actions.push(`${file} ${args.join(' ')}`.slice(0, 200));
     return dryRun ? '' : exec(file, args, options);
   };
 
-  if (plan.meaningful) {
-    run('git', ['config', 'user.name', 'github-actions[bot]']);
-    run('git', ['config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com']);
-    run('git', ['checkout', '-b', plan.branch]);
-    if (plan.patch) {
-      run('git', ['apply', '--check', plan.patch.file]);
-      run('git', ['apply', plan.patch.file]);
-    }
-    for (const report of plan.reports) {
-      if (!dryRun) {
-        fs.mkdirSync(path.join(repoRoot, path.dirname(report.target)), { recursive: true });
-        fs.copyFileSync(report.source, path.join(repoRoot, report.target));
-      }
-    }
-    run('git', ['add', '--', ...writablePaths, reportRoot]);
-    const staged = dryRun ? 'dry-run' : run('git', ['diff', '--cached', '--name-only']).trim();
-    if (staged) {
-      run('git', ['commit', '-m', `test(ai-qa): issue #${issueNumber} run ${runId} (AI-generated, review required)`]);
-      run('git', ['push', 'origin', `HEAD:refs/heads/${plan.branch}`]);
-      const out = run('gh', ['pr', 'create', '--draft', '--base', baseBranch, '--head', plan.branch, '--title', title, '--body-file', bodyFile, '--repo', repository]);
-      result.prUrl = String(out).trim().split('\n').pop() || null;
-      result.branch = plan.branch;
-    }
+  if (checkoutSha && !dryRun) {
+    // The working tree must still be the commit this run tested; the generated branch starts exactly there.
+    const head = String(run('git', ['rev-parse', 'HEAD'])).trim();
+    if (head !== checkoutSha) throw new Error('the checked-out commit is not the commit this workflow run tested; refusing to branch from it');
   }
-  if (commentFile) result.commentFile = commentFile;
+  run('git', ['config', 'user.name', 'github-actions[bot]']);
+  run('git', ['config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com']);
+  run('git', ['checkout', '-b', plan.branch, 'HEAD']);
+  run('git', ['apply', '--check', plan.patch.file]);
+  run('git', ['apply', plan.patch.file]);
+  // Stage exactly the verified patch files, never whole directories, so nothing unrelated can ride along.
+  run('git', ['add', '--', ...plan.patch.files]);
+  if (!dryRun) {
+    const staged = run('git', ['diff', '--cached', '--name-only']).split(/\r?\n/).map((f) => f.trim()).filter(Boolean);
+    const allowed = new Set(plan.patch.files);
+    const stray = staged.filter((f) => !allowed.has(f));
+    if (staged.length === 0) throw new Error('nothing was staged after applying the verified patch');
+    if (stray.length > 0) throw new Error(`staged files outside the verified patch: ${stray.slice(0, 5).join(', ')}`);
+  }
+  run('git', ['commit', '-m', `test(ai-qa): automation for issue #${issueNumber} run ${runId} (AI-generated, review required)`]);
+  run('git', ['push', 'origin', `HEAD:refs/heads/${plan.branch}`]);
+  const out = run('gh', ['pr', 'create', '--draft', '--base', baseBranch, '--head', plan.branch, '--title', title, '--body-file', bodyFile, '--repo', repository]);
+  result.prUrl = String(out).trim().split('\n').pop() || null;
+  result.branch = plan.branch;
   return result;
 }
 
@@ -99,4 +126,4 @@ function upsertComment({ repository, issueNumber, bodyFile, exec = defaultExec }
   return { action: 'created' };
 }
 
-module.exports = { planPublish, executePublish, upsertComment, REPORT_FILES };
+module.exports = { planPublish, executePublish, upsertComment, assertPublishRouting };

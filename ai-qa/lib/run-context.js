@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { REPO_ROOT, readJson } = require('./util');
+const { approvedVariableNames } = require('../../support/syntheticData');
 
 
 const OUT_ROOT = 'ai-qa-out';
@@ -21,6 +22,8 @@ function loadRunContext(root = REPO_ROOT) {
     meta: issue.meta,
     limits: issue.limits,
     moduleConfig: issue.moduleConfig,
+    // Fail closed: a context without the field (older run, hand-built fixture) authorises reading only.
+    authorizedOperations: Array.isArray(issue.authorizedOperations) && issue.authorizedOperations.includes('read') ? issue.authorizedOperations : ['read'],
     writablePaths: readJson(path.join(root, 'ai-qa', 'config', 'modules.json')).writablePaths,
     issue: issue.issue,
     references: issue.references
@@ -28,7 +31,9 @@ function loadRunContext(root = REPO_ROOT) {
 }
 
 /** Names of the secrets the pipeline knows about. QA_RIDER_PHONE / QA_DRIVER_PHONE are optional approved test inputs. */
-const SECRET_NAMES = ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD', 'QA_RIDER_PHONE', 'QA_DRIVER_PHONE', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'];
+// The approved synthetic test-data variables (support/syntheticData.js) are treated as protected values too: wherever they
+// are present in the environment, every outgoing log, report, summary and comment is scanned and redacted for them.
+const SECRET_NAMES = ['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD', 'QA_RIDER_PHONE', 'QA_DRIVER_PHONE', ...approvedVariableNames(), 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'];
 
 /** { name, value } pairs. The NAME may appear in diagnostics; the value never may. */
 function configuredSecrets(env = process.env) {

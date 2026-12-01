@@ -6,6 +6,7 @@ const { ARTIFACT_SCHEMAS, validate } = require('./schemas');
 const { findSensitive } = require('./sanitize');
 const { describeFinding } = require('./artifact-scan');
 const { listFiles, readJson, toPosix } = require('./util');
+const { validateManualOperations } = require('./authorized-operations');
 
 const MANUAL_REQUIRED_FILES = [
   'requirements.json',
@@ -86,6 +87,13 @@ function validateManualStage({ dir, runContext, maxScenarios = 5, maxBrowserActi
   const defects = data['defects.json'];
   const matrix = data['traceability-matrix.json'];
   const handoff = data['agent-handoff.json'];
+
+  // 2b. Data operations: only what the issue authorised, and synthetic records must be accounted for.
+  if (cases) {
+    const operations = validateManualOperations({ cases, results, authorized: runContext ? runContext.authorizedOperations : undefined });
+    errors.push(...operations.errors);
+    warnings.push(...operations.warnings);
+  }
 
   // 3. Audit log (ground truth for browser activity, written by the guard hook).
   const audit = readAudit(dir);

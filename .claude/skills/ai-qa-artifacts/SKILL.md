@@ -21,12 +21,13 @@ Copy `meta` verbatim from `ai-qa-out/issue/issue-context.json` (issue number, ru
 | review | `review-result.json` | |
 
 ## IDs
-`REQ-LOGIN-001`, `AC-LOGIN-001-1`, `MTC-LOGIN-001`, `OBS-001`, `LOC-001`, `DEF-001`.
+`REQ-<MODULE>-001`, `AC-<MODULE>-001-1`, `MTC-<MODULE>-001`, `OBS-001`, `LOC-001`, `DEF-001` (e.g. `REQ-LOGIN-001`, `MTC-CUSTOMERS-003`; `<MODULE>` is upper-case letters/digits).
 
 ## Rules the validator enforces
 - Every requirement has ≥1 test case (or `clarificationRequired`). Every test case has exactly one execution record.
 - `PASS`/`FAIL` need: ≥1 observation (same test case) that cites a **real audit sequence** with the **same tool**, ≥1 observation of visible state, `startedAt`/`finishedAt`, step actuals. `PASS` has only PASS steps. `FAIL` has a failing step and ≥1 defect. `BLOCKED` has `blockedReason`. `NOT_EXECUTED` has no evidence.
 - Summary counts match; the traceability matrix has exactly the requirement×test-case pairs, with the same status/defects as the executions.
+- Optional test-case fields: `operation` (`read`/`create`/`update`/`delete`) and `coverage` (`documented`/`additional`). An `operation` the issue did not authorise (`authorizedOperations` in `issue-context.json`, default `["read"]`) is an error. Every executed (`PASS`/`FAIL`) case with operation `create`/`update`/`delete` needs `cleanup: { status: DONE|NOT_REQUIRED|NOT_SUPPORTED|FAILED, note? }` on its execution; `FAILED` is reported in the issue comment.
 - Locators are verified by a visible-state observation. Defects link only to FAIL cases.
 - No password/token/cookie/auth header/email/phone anywhere; no `.zip`, `.webm`, `.har`, storage-state files; screenshots are PNG ≤ 2 MB.
 - Automation: every manual case has a coverage decision; `COVERED/PARTIAL/NEW` name a real feature file, an existing scenario name and tags; `executionTags` ⊆ coverage tags; `NO_CHANGES_EXISTING_COVERAGE` lists no changed files.

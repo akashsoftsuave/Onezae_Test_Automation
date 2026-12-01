@@ -44,7 +44,25 @@ async function pipeline(scenario, { beforeExecution, app: appOptions, manualOnly
     GITHUB_RUN_ID: '4242', AI_QA_FAKE_LEAK_VALUE: VALID.password
   };
   const steps = {};
-  const sh = async (name, script, args) => { steps[name] = await run(proj, script, args, env); return steps[name]; };
+  const sh = async (name, script, args, extraEnv = {}) => { steps[name] = await run(proj, script, args, { ...env, ...extraEnv }); return steps[name]; };
+  // What GitHub Actions hands the publish job as `needs`, derived from what the steps above really did.
+  const needsJson = () => {
+    const job = (ran, success, outputs = {}) => (!ran ? { result: 'skipped', outputs: {} } : { result: success ? 'success' : 'failure', outputs });
+    const passed = (name) => Boolean(steps[name]) && steps[name].status === 0;
+    const summaryFile = path.join(proj.dir, 'ai-qa-out', 'execution', 'execution-summary.json');
+    const finalStatus = fs.existsSync(summaryFile) ? readJ(summaryFile).finalStatus : '';
+    return {
+      'validate-issue': job(true, true, { authorized: 'true', valid: 'true', status: 'ACCEPTED' }),
+      'environment-preflight': job(true, true, { ok: 'true' }),
+      'claude-connectivity': job(true, true, { ok: 'true', status: 'PASS' }),
+      'browser-connectivity': job(true, true, { ok: 'true' }),
+      'manual-testing-agent': job(Boolean(steps.manual), passed('manual'), { status: passed('manual') ? 'OK' : 'INVALID' }),
+      'validate-manual-artifacts': job(Boolean(steps.validateManual), passed('validateManual'), { valid: String(passed('validateManual')) }),
+      'automation-generation-agent': job(Boolean(steps.validateAutomation), passed('validateAutomation'), { valid: String(passed('validateAutomation')) }),
+      'automation-execution': job(Boolean(steps.execute), passed('execute'), { status: finalStatus }),
+      'review-agent': job(Boolean(steps.validateReview), passed('validateReview'))
+    };
+  };
   try {
     await sh('parse', 'ai-qa/scripts/parse-issue.js', ['--body-file', POC_BODY, '--number', '7', '--author', 'octocat', '--repository', 'acme/onezae', '--run-id', '4242', '--sha', proj.sha, '--skip-github']);
     await sh('manual', 'ai-qa/scripts/run-stage.js', ['--stage', 'manual', '--browser-mode', 'controlled-adapter']);
@@ -66,7 +84,7 @@ async function pipeline(scenario, { beforeExecution, app: appOptions, manualOnly
       await sh('review', 'ai-qa/scripts/run-stage.js', ['--stage', 'review']);
       await sh('validateReview', 'ai-qa/scripts/validate-artifacts.js', ['--stage', 'review']);
     }
-    await sh('publish', 'ai-qa/scripts/publish.js', ['--issue', '7', '--run-id', '4242', '--repository', 'acme/onezae', '--base', 'main', '--dry-run']);
+    await sh('publish', 'ai-qa/scripts/publish.js', ['--issue', '7', '--run-id', '4242', '--repository', 'acme/onezae', '--base', 'main', '--dry-run'], { AI_QA_NEEDS_JSON: JSON.stringify(needsJson()) });
   } finally {
     await app.close();
   }
@@ -109,7 +127,14 @@ test('e2e happy path: existing Login coverage is mapped (no duplicates), scoped 
   assert.match(comment, /Decision: \*\*NO_CHANGES_EXISTING_COVERAGE\*\*/);
   assert.match(comment, /Result: \*\*PASSED\*\*/);
   assert.match(comment, /Status: \*\*APPROVED\*\*/);
-  assert.match(comment, /reports are not committed|Draft pull request: none|docs\/ai-qa/i.test(comment) ? /./ : /Draft pull request/);
+  // Existing coverage is sufficient: the publishing decision is COMMENT_ONLY / NOT_REQUIRED - no branch, commit, push or PR,
+  // and no QA report is copied into the repository (regression: run 46619169750 / PR #6).
+  assert.match(comment, /Decision: \*\*COMMENT_ONLY/);
+  assert.match(comment, /Pull request status: \*\*NOT_REQUIRED\*\*/);
+  assert.match(comment, /Draft pull request: none — not required/);
+  const decision = readJ(r.out('publishing', 'publishing-decision.json'));
+  assert.deepEqual([decision.decision, decision.prStatus, decision.createPr, decision.pullRequest.created], ['COMMENT_ONLY', 'NOT_REQUIRED', false, false]);
+  assert.ok(!fs.existsSync(path.join(r.proj.dir, 'docs', 'ai-qa', 'runs')), 'QA reports are never copied into the repository');
 
   // Credential hygiene: the fake `claude` binary logs nothing sensitive, and no secret reached any artifact.
   for (const file of fs.readdirSync(path.join(r.proj.dir, 'ai-qa-out'), { recursive: true })) {
@@ -144,7 +169,11 @@ test('e2e: extending coverage yields a verified patch that is executed, scoped a
   assert.equal(summary.attempts[0].totals.scenarios, 6, 'five mapped scenarios + the one added');
   assert.match(fs.readFileSync(r.out('execution', 'final.patch'), 'utf8'), /@LOGIN-099/);
   assert.match(r.steps.publish.out, /Generated or modified scripts/);
-  assert.match(r.steps.publish.out, /Draft pull request: none|Draft pull request: /);
+  // New automation that passed every gate: COMMENT_AND_DRAFT_PR for exactly the patched automation files.
+  const decision = readJ(r.out('publishing', 'publishing-decision.json'));
+  assert.deepEqual([decision.decision, decision.prStatus], ['COMMENT_AND_DRAFT_PR', 'ELIGIBLE'], r.steps.publish.out);
+  assert.ok(decision.patch.files.includes('features/AdminLogin.feature'));
+  assert.ok(decision.patch.files.every((f) => /^(features|pages|step_definitions|utils)\//.test(f)), 'only automation source is ever committed');
 });
 
 test('e2e: a genuine automation defect gets one bounded correction session without QA credentials and the failure stays on record', { timeout: 600000 }, async () => {
@@ -181,6 +210,7 @@ test('e2e: a real application defect keeps its failing assertion, is classified 
   assert.match(r.steps.publish.out, /Result: \*\*FAILED\*\*/);
   assert.match(r.steps.publish.out, /DEF-001/, 'the defect is reported');
   assert.match(r.steps.publish.out, /APPLICATION_DEFECT/);
+  assert.equal(readJ(r.out('publishing', 'publishing-decision.json')).createPr, false, 'an application defect is reported on the issue; it never becomes a pull request');
 });
 
 // ---------------------------------------------------------------------------------------------------------------

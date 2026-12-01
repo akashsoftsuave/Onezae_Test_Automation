@@ -7,7 +7,7 @@
   "required": ["meta", "finalStatus", "attempts", "corrections"],
   "properties": {
     "meta": { "$ref": "common.schema.json#/$defs/meta" },
-    "finalStatus": { "enum": ["PASSED", "FAILED", "NOT_RUN", "ERROR"] },
+    "finalStatus": { "enum": ["PASSED", "FAILED", "BLOCKED", "NOT_RUN", "ERROR"] },
     "attempts": {
       "type": "array",
       "maxItems": 5,
@@ -28,7 +28,8 @@
               "passed": { "type": "integer", "minimum": 0 },
               "failed": { "type": "integer", "minimum": 0 },
               "undefined": { "type": "integer", "minimum": 0 },
-              "skipped": { "type": "integer", "minimum": 0 }
+              "skipped": { "type": "integer", "minimum": 0 },
+              "blocked": { "type": "integer", "minimum": 0 }
             }
           },
           "failures": {
@@ -43,7 +44,7 @@
                 "step": { "type": "string", "maxLength": 300 },
                 "message": { "type": "string", "maxLength": 1500 },
                 "classification": {
-                  "enum": ["APPLICATION_DEFECT", "AUTOMATION_CODE_DEFECT", "ENVIRONMENT_ISSUE", "TEST_DATA_ISSUE", "AUTHENTICATION_ISSUE", "REQUIREMENT_AMBIGUITY", "INFRASTRUCTURE_ISSUE"]
+                  "enum": ["APPLICATION_DEFECT", "AUTOMATION_CODE_DEFECT", "ENVIRONMENT_ISSUE", "TEST_DATA_ISSUE", "AUTHENTICATION_ISSUE", "REQUIREMENT_AMBIGUITY", "INFRASTRUCTURE_ISSUE", "FIXTURE_UNAVAILABLE"]
                 },
                 "confidence": { "enum": ["high", "medium", "low"] },
                 "rationale": { "type": "string", "maxLength": 500 }

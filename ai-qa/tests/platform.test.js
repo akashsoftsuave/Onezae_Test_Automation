@@ -224,13 +224,15 @@ test('validate-artifacts CLI: an invalid set fails with precise errors and write
   assert.equal(manifest.validation.passed, false);
 });
 
-test('repository layout: the Login POC maps onto existing coverage the automation agent will find', () => {
-  const feature = fs.readFileSync(path.join(REPO_ROOT, 'features', 'AdminLogin.feature'), 'utf8');
-  for (const tag of ['@LOGIN-001', '@LOGIN-002', '@LOGIN-003', '@LOGIN-004', '@LOGIN-005']) assert.ok(feature.includes(tag), tag);
+test('repository layout: the Login module is registered and its files sit in the writable automation areas (they may not exist yet)', () => {
+  // The checkout's automation baseline is NOT assumed: on the clean POC branch these files do not exist until the AI QA workflow
+  // generates them. What must hold is that the registered paths are exactly where a generated patch is allowed to put them.
   const modules = readJson(path.join(REPO_ROOT, 'ai-qa', 'config', 'modules.json'));
   assert.equal(modules.modules.Login.enabled, true);
-  assert.ok(fs.existsSync(path.join(REPO_ROOT, modules.modules.Login.pageObjects[0])));
   assert.deepEqual(modules.writablePaths, ['features/', 'pages/', 'step_definitions/', 'utils/']);
+  const registered = [...modules.modules.Login.featureFiles, ...modules.modules.Login.pageObjects, ...modules.modules.Login.stepDefinitions];
+  for (const file of registered) assert.ok(modules.writablePaths.some((prefix) => file.startsWith(prefix)), file);
+  assert.deepEqual(modules.modules.Login.featureFiles, ['features/AdminLogin.feature']);
 });
 
 test('workflow: opened+labeled double triggers are de-duplicated (dispatch is exempt)', () => {

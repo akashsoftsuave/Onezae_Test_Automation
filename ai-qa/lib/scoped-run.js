@@ -85,7 +85,7 @@ async function executeWithCorrections({ paths, tags, allowedPaths, tagIndex, max
       finalStatus = 'ERROR';
       break;
     }
-    const summary = summarizeCucumberReport(run.report, { tagIndex });
+    const summary = summarizeCucumberReport(run.report, { tagIndex, secretValues });
     attempts.push({ n, command: `node ${args.join(' ')}`.slice(0, 500), exitCode: run.exitCode ?? null, totals: summary.totals, failures: summary.failures });
 
     // Merge: scenarios that ran in this attempt replace their previous state.
@@ -93,7 +93,22 @@ async function executeWithCorrections({ paths, tags, allowedPaths, tagIndex, max
     for (const [key, failure] of [...outstanding]) if (failure.tags.some((t) => ranTags.has(t))) outstanding.delete(key);
     for (const failure of summary.failures) outstanding.set(keyOf(failure), failure);
 
+    // A run is PASSED only when scenarios really ran and every one executed at least one passing step. Zero scenarios,
+    // zero steps or all-skipped steps prove nothing and are an ERROR, never PASSED.
+    const realFailures = [...outstanding.values()].filter((f) => f.classification !== 'FIXTURE_UNAVAILABLE');
+    if (realFailures.length === 0 && (summary.totals.scenarios === 0 || summary.unproven > 0)) {
+      notes.push(summary.totals.scenarios === 0 ? 'No scenario ran for the requested tags; nothing was verified.' : `${summary.unproven} scenario(s) executed no passing step (zero steps or all skipped); nothing was verified for them.`);
+      finalStatus = 'ERROR';
+      break;
+    }
     if (outstanding.size === 0) { finalStatus = 'PASSED'; break; }
+    if (realFailures.length === 0) {
+      // Every outstanding scenario needs an approved synthetic fixture that is not provisioned. That is BLOCKED: not a pass,
+      // not a defect, not something a correction session can fix, and never answered with substitute data.
+      notes.push(`${outstanding.size} scenario(s) BLOCKED: an approved synthetic test-data fixture is not provisioned. No correction attempted and no substitute data used.`);
+      finalStatus = 'BLOCKED';
+      break;
+    }
     finalStatus = 'FAILED';
 
     const fixable = summary.failures.filter((f) => f.classification === 'AUTOMATION_CODE_DEFECT');
@@ -113,4 +128,14 @@ async function executeWithCorrections({ paths, tags, allowedPaths, tagIndex, max
   return { finalStatus, attempts, corrections: { used: correctionsUsed, max: maxCorrections }, notes, outstanding: [...outstanding.values()] };
 }
 
-module.exports = { buildTestEnv, TEST_ENV_DENY, buildCucumberArgs, runCucumber, saveAttemptArtifacts, executeWithCorrections, TAG_RE };
+/**
+ * Files the run depends on that are NOT in the checkout: the feature files it will execute and every file the automation agent
+ * says it created or modified. A non-empty answer means the patch was never applied (missing, empty or rejected), so there is
+ * nothing real to execute and the run must not start. (Regression: issue #5 run 46633935308 declared four created files, none
+ * existed, Cucumber matched no scenario and the run was reported PASSED.)
+ */
+function findMissingAutomationFiles({ repoRoot = REPO_ROOT, executionPaths = [], declaredFiles = [] }) {
+  return [...new Set([...executionPaths, ...declaredFiles])].filter((rel) => typeof rel === 'string' && !fs.existsSync(path.join(repoRoot, rel)));
+}
+
+module.exports = { buildTestEnv, TEST_ENV_DENY, buildCucumberArgs, runCucumber, saveAttemptArtifacts, executeWithCorrections, findMissingAutomationFiles, TAG_RE };

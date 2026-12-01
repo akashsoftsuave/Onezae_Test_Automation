@@ -1,0 +1,139 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 5,
+    "runId": "46633935308",
+    "commitSha": "848f9da9a5836423fd7507c5b9ccc0c79622acbb",
+    "targetModule": "Customers",
+    "environment": "QA"
+  },
+  "status": "BLOCKED",
+  "summary": "Review could not be completed. The automation stage reports four created files (features/Customers.feature, pages/CustomersPage.js, step_definitions/Customers.steps.js, utils/CustomerFixture.js), but none exist in the repository and execution/final.patch is empty, so the automation code cannot be reviewed. The execution stage reports finalStatus PASSED, but the run executed 0 scenarios and the Cucumber report is empty, so that result is not valid evidence. Manual stage: 1 PASS (MTC-CUSTOMERS-001, backed by OBS-004/006-009 and a snapshot) and 4 BLOCKED (2 on release-scope clarification, 3 on a missing synthetic fixture). Bash was denied in this session, so validate-artifacts.js and manifest hash checks were not run.",
+  "checks": [
+    {
+      "id": "REQUIREMENT_COVERAGE",
+      "name": "Requirement coverage",
+      "result": "PASS",
+      "evidence": "All five requirements (REQ-CUSTOMERS-001..005) map to a test case in manual results and to an automation decision in automation-result.json. Manual coverage is complete, but only 001 is executed."
+    },
+    {
+      "id": "MANUAL_EXECUTION_EVIDENCE",
+      "name": "Manual execution evidence",
+      "result": "PASS",
+      "evidence": "MTC-001 PASS cites OBS-004, 006-009 and a snapshot, and these exist in browser-observations.json with sequential auditSeq. BLOCKED cases cite no observations, which is consistent with not being executed. Audit-file tool matching was not independently verified because Bash was denied."
+    },
+    {
+      "id": "TRACEABILITY",
+      "name": "Manual to automation traceability",
+      "result": "FAIL",
+      "evidence": "automation-result.json maps all five test cases to scenarios, page methods and steps, but none of the referenced files exist in the repository, so the traceability cannot be verified."
+    },
+    {
+      "id": "SKILL_COMPLIANCE",
+      "name": "Strict Automation Review compliance",
+      "result": "FAIL",
+      "evidence": "No automation code is present to evaluate against the skill."
+    },
+    {
+      "id": "PAGE_OBJECT_QUALITY",
+      "name": "Page Object quality",
+      "result": "FAIL",
+      "evidence": "pages/CustomersPage.js does not exist."
+    },
+    {
+      "id": "STEP_DEFINITION_QUALITY",
+      "name": "Step definition quality",
+      "result": "FAIL",
+      "evidence": "step_definitions/Customers.steps.js does not exist."
+    },
+    {
+      "id": "BDD_CORRECTNESS",
+      "name": "BDD correctness",
+      "result": "FAIL",
+      "evidence": "features/Customers.feature does not exist. The run log nevertheless names it in the merged path list, and it ran 0 scenarios."
+    },
+    {
+      "id": "DUPLICATE_TESTS",
+      "name": "Duplicate tests",
+      "result": "NOT_APPLICABLE",
+      "evidence": "No new scenarios exist to compare."
+    },
+    {
+      "id": "ASSERTION_QUALITY",
+      "name": "Assertion quality",
+      "result": "NOT_APPLICABLE",
+      "evidence": "No automation code exists to inspect."
+    },
+    {
+      "id": "SECURITY_COMPLIANCE",
+      "name": "Security compliance",
+      "result": "PASS",
+      "evidence": "Manual observations reference credentials by name only (QA_ADMIN_EMAIL/QA_ADMIN_PASSWORD). No secrets or PII were seen in the artifacts read. The patch is empty, so there is nothing outside the allowed directories."
+    },
+    {
+      "id": "ARTIFACT_INTEGRITY",
+      "name": "Artifact integrity",
+      "result": "FAIL",
+      "evidence": "execution/final.patch is empty while automation-result.json claims four created files. execution-summary.json says PASSED with 0 scenarios. validate-artifacts.js and hash comparison could not be run (Bash denied)."
+    }
+  ],
+  "findings": [
+    {
+      "severity": "BLOCKER",
+      "kind": "ARTIFACT",
+      "file": "ai-qa-out/execution/final.patch",
+      "issue": "The patch is empty, and features/Customers.feature, pages/CustomersPage.js, step_definitions/Customers.steps.js and utils/CustomerFixture.js are absent from the working tree, although automation-result.json lists them as created.",
+      "impact": "The automation deliverable is missing, so no code review is possible.",
+      "fix": "Re-run the automation stage so the four files are actually written, and regenerate final.patch.",
+      "preExisting": false
+    },
+    {
+      "severity": "BLOCKER",
+      "kind": "PROCESS",
+      "file": "ai-qa-out/execution/execution-summary.json",
+      "line": 10,
+      "issue": "finalStatus is PASSED with totals of 0 scenarios and an empty cucumber-report.json. The run.log shows '0 scenarios, 0 steps'.",
+      "impact": "A vacuous run is reported as success and gives false confidence.",
+      "fix": "Treat 0 executed scenarios as a failure in the execution stage. Re-run once the feature file exists.",
+      "preExisting": false
+    },
+    {
+      "severity": "MEDIUM",
+      "kind": "PROCESS",
+      "file": "ai-qa-out/automation/automation-result.json",
+      "line": 165,
+      "issue": "Scenarios CUST-003..005 depend on the unprovisioned QA_SYNTHETIC_CUSTOMER_NAME and QA_SYNTHETIC_CUSTOMER_ID. CUST-002 depends on unconfirmed release scope.",
+      "impact": "Four of five cases cannot be verified in either manual or automated form.",
+      "fix": "The product owner should provision the synthetic fixture and confirm which roster attributes and profile sections are in the deployed release.",
+      "preExisting": false
+    }
+  ],
+  "requirementCoverage": [
+    {
+      "requirementId": "REQ-CUSTOMERS-001",
+      "covered": true,
+      "note": "Manual PASS with evidence. Automation code is missing."
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-002",
+      "covered": true,
+      "note": "Test case exists. Manual BLOCKED pending release-scope clarification."
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-003",
+      "covered": true,
+      "note": "Test case exists. Manual BLOCKED, no synthetic fixture."
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-004",
+      "covered": true,
+      "note": "Test case exists. Manual BLOCKED, no synthetic fixture."
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-005",
+      "covered": true,
+      "note": "Test case exists. Manual BLOCKED, no synthetic fixture. Clarification also required."
+    }
+  ],
+  "applicationDefectsAcknowledged": []
+}

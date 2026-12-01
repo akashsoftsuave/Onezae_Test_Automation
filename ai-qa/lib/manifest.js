@@ -1,7 +1,6 @@
 'use strict';
 
 const path = require('node:path');
-const { ARTIFACT_SCHEMAS } = require('./schemas');
 const { listFiles, sha256File, toPosix } = require('./util');
 const fs = require('node:fs');
 
@@ -20,6 +19,8 @@ function kindOf(rel) {
 
 /** The manifest is produced by the pipeline (never the agent) so hashes are trustworthy. */
 function buildManifest({ dir, stage, meta, validation }) {
+  // Lazy: schemas.js needs ajv, and verifyManifest (used by the dependency-free publish job) must not.
+  const { ARTIFACT_SCHEMAS } = require('./schemas');
   const files = listFiles(dir)
     .map((file) => toPosix(path.relative(dir, file)))
     .filter((rel) => rel !== 'artifact-manifest.json')

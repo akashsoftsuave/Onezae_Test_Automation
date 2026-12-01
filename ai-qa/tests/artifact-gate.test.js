@@ -381,7 +381,8 @@ test('workflow: downstream agents run only on genuinely valid manual artifacts, 
 test('workflow: the publish job never requests artifacts of stages that did not run', () => {
   const downloads = stepsOf('publish-results').filter((s) => s.uses && /download-artifact/.test(s.uses));
   const unconditional = downloads.filter((s) => !s.if).map((s) => s.with.name || s.with.pattern);
-  assert.deepEqual(unconditional, ['ai-qa-issue-context'], 'only the always-present issue context is downloaded unconditionally');
+  // Job 1 always runs for an authorised trigger and always uploads its verdict, so those two artifacts always exist.
+  assert.deepEqual(unconditional, ['ai-qa-issue-context', 'ai-qa-issue-validation'], 'only the always-present issue artifacts are downloaded unconditionally');
   const guard = (name) => String(downloads.find((s) => (s.with.name || s.with.pattern) === name).if);
   assert.match(guard('ai-qa-automation'), /needs\.automation-generation-agent\.result != 'skipped'/);
   assert.match(guard('ai-qa-execution'), /needs\.automation-execution\.result != 'skipped'/);

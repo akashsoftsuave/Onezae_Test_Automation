@@ -37,7 +37,17 @@
           },
           "evidence": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/evidence" }, "maxItems": 20 },
           "defectIds": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/defectId" } },
-          "blockedReason": { "type": "string", "maxLength": 1000 }
+          "blockedReason": { "type": "string", "maxLength": 1000 },
+          "cleanup": {
+            "description": "Optional. For cases that create, update or delete data: what happened to the synthetic records this case created.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status"],
+            "properties": {
+              "status": { "enum": ["DONE", "NOT_REQUIRED", "NOT_SUPPORTED", "FAILED"] },
+              "note": { "type": "string", "maxLength": 500 }
+            }
+          }
         }
       }
     },

@@ -1,9 +1,8 @@
+Feature: Admin login (platform test fixture)
+  A stand-in application automation baseline used ONLY by the AI QA platform tests inside their temporary projects.
+  The repository's real features/ directory stays empty until the AI QA workflow generates automation.
 
-Feature: Onezae Admin login page
-  As an admin user
-  I want to see the login controls
-  So that I can identify where to enter my credentials
-@Regression @LOGIN-001 @Login
+  @Regression @LOGIN-001 @Login
   Scenario: Display the required login controls
     Given the application URL is configured
     When I open the admin login page
@@ -46,16 +45,3 @@ Feature: Onezae Admin login page
     Then the admin login page should remain visible
     And visible authentication failure feedback should be shown
     And authenticated dashboard navigation should not be visible
-
-  @Regression @LOGIN-006 @Login @SensitiveArtifacts
-  Scenario: Authenticated session remains usable after a landing page refresh
-    Given the application URL is configured
-    And QA email credentials are configured
-    When I open the admin login page
-    And I authenticate with the QA email and password once
-    And I reload the protected landing page once
-    Then the configured admin dashboard should be visible
-    And authenticated navigation should be visible
-    And the login form should no longer be visible
-
-  

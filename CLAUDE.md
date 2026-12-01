@@ -49,10 +49,13 @@ checkouts (it is git-ignored); use it when present, never depend on it.
 - Never print, log, commit or upload passwords, tokens, cookies, authorization headers, storage
   state or personal data. Credentials are referenced by **name** (`QA_ADMIN_EMAIL`,
   `QA_ADMIN_PASSWORD`), never by value. Never read `.env`.
-- Existing code has known deviations from the rules above (for example assertions and data
-  generation inside `step_definitions/AdminLogin.steps.js`, and a locator created inside a method of
-  `pages/AdminLoginPage.js`). **Report pre-existing violations; do not silently rewrite unrelated code.**
-  New or changed code must comply fully.
+- On the clean POC branch (`poc/ai-qa-clean-framework`) the application automation baseline is
+  **empty**: `features/`, `pages/` and `step_definitions/` hold only `.gitkeep` until the AI QA workflow
+  generates automation. Nothing in the framework may depend on a specific feature, page or step file;
+  obtain page objects in steps with `this.pageObject(PageClass)` (`support/hooks.js`). A Cucumber run
+  that executes zero scenarios is a failure (`NO_SCENARIOS_EXECUTED`), never a pass.
+- Where existing code deviates from the rules above, **report pre-existing violations; do not silently
+  rewrite unrelated code.** New or changed code must comply fully.
 
 ## Commands
 

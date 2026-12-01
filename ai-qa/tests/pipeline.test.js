@@ -17,6 +17,7 @@ const { renderComment } = require('../lib/comment');
 const { planPublish, executePublish, upsertComment } = require('../lib/publish');
 const { generateManualReports } = require('../lib/reports');
 const { buildSample, META } = require('./fixtures/sample-manual');
+const { installAppBaseline } = require('./fixtures/temp-project');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aiqa-pipe-'));
 const readJ = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
@@ -143,10 +144,13 @@ function automationFixture(mutate) {
   writeJ(dir, 'agent-handoff.json', handoff);
   if (mutate) mutate(dir, { result, matrix });
   const moduleConfig = { featureFiles: ['features/AdminLogin.feature'] };
-  return validateAutomationStage({ dir, manualDir, runContext: { meta: META, moduleConfig, writablePaths: ['features/', 'pages/', 'step_definitions/', 'utils/'] } });
+  // Hermetic: the mapping is checked against the synthetic baseline, not against whatever automation the checkout holds.
+  const repoRoot = tmp();
+  installAppBaseline(repoRoot);
+  return validateAutomationStage({ dir, manualDir, repoRoot, runContext: { meta: META, moduleConfig, writablePaths: ['features/', 'pages/', 'step_definitions/', 'utils/'] } });
 }
 
-test('automation validation: mapping to existing coverage (no duplicates) is valid against the real repository', () => {
+test('automation validation: mapping to existing coverage (no duplicates) is valid against an existing baseline', () => {
   const r = automationFixture();
   assert.deepEqual(r.errors, []);
 });
@@ -383,30 +387,31 @@ test('comment: renders statuses, results, coverage and never leaks sensitive tex
   assert.ok(!/MTC-LOGIN-001|DEF-001/.test(withheld), 'unvalidated agent output is never published');
 });
 
-test('publishing: patch is re-verified, PR is a draft, nothing merges or closes', () => {
+test('publishing: an eligible patch is re-verified, the PR is a draft, nothing merges or closes, no report is committed', () => {
   const root = tmp();
   fs.mkdirSync(path.join(root, 'execution'));
   fs.cpSync(buildSample(tmp()), path.join(root, 'manual'), { recursive: true });
-  const validManifest = { validation: { passed: true } };
-  writeJ(path.join(root, 'manual'), 'artifact-manifest.json', validManifest);
-  fs.writeFileSync(path.join(root, 'execution', 'final.patch'), 'diff --git a/features/a.feature b/features/a.feature\n--- a/features/a.feature\n+++ b/features/a.feature\n@@ -1 +1,2 @@\n Feature: a\n+  # c\n');
+  fs.writeFileSync(path.join(root, 'execution', 'final.patch'), 'diff --git a/features/a.feature b/features/a.feature\n--- a/features/a.feature\n+++ b/features/a.feature\n@@ -1 +1,2 @@\n Feature: a\n+  Scenario: c\n');
   const writable = ['features/', 'pages/', 'step_definitions/', 'utils/'];
-  const plan = planPublish({ issueNumber: 7, runId: '100', outRoot: root, writablePaths: writable });
+  // Eligibility is decided by decidePublishing (see publish-decision.test.js); planPublish only acts on an eligible verdict.
+  const decision = { decision: 'COMMENT_AND_DRAFT_PR', prStatus: 'ELIGIBLE', createPr: true, primaryReason: { code: 'ELIGIBLE' }, patch: { files: ['features/a.feature'] } };
+  const plan = planPublish({ decision, issueNumber: 7, runId: '100', outRoot: root, writablePaths: writable });
   assert.equal(plan.branch, 'ai-qa/issue-7-100');
-  assert.ok(plan.patch && plan.meaningful);
+  assert.ok(plan.create && plan.patch);
 
+  assert.equal(planPublish({ decision: { ...decision, createPr: false }, issueNumber: 7, runId: '100', outRoot: root, writablePaths: writable }).create, false);
   const bad = path.join(root, 'execution', 'final.patch');
   fs.writeFileSync(bad, 'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n');
-  assert.match(planPublish({ issueNumber: 7, runId: '100', outRoot: root, writablePaths: writable }).reasons.join(), /patch rejected/);
-  assert.throws(() => planPublish({ issueNumber: '7; rm', runId: '1', outRoot: root, writablePaths: writable }), /Invalid issue number/);
-  assert.throws(() => planPublish({ issueNumber: 7, runId: '../x', outRoot: root, writablePaths: writable }), /Invalid/);
+  assert.match(planPublish({ decision, issueNumber: 7, runId: '100', outRoot: root, writablePaths: writable }).reasons.join(), /patch rejected/);
+  assert.throws(() => planPublish({ decision, issueNumber: '7; rm', runId: '1', outRoot: root, writablePaths: writable }), /Invalid issue number/);
+  assert.throws(() => planPublish({ decision, issueNumber: 7, runId: '../x', outRoot: root, writablePaths: writable }), /Invalid/);
 
-  const commands = [];
-  const result = executePublish({ plan, issueNumber: 7, runId: '100', repository: 'acme/onezae', baseBranch: 'main', title: 't', bodyFile: 'b.md', writablePaths: writable, dryRun: true, repoRoot: tmp(), exec: () => { throw new Error('must not run'); } });
-  commands.push(...result.actions);
-  const joined = commands.join('\n');
+  const result = executePublish({ plan, issueNumber: 7, runId: '100', repository: 'acme/onezae', baseBranch: 'main', title: 't', bodyFile: 'b.md', dryRun: true, exec: () => { throw new Error('must not run'); } });
+  const joined = result.actions.join('\n');
   assert.match(joined, /gh pr create --draft --base main --head ai-qa\/issue-7-100/);
   assert.match(joined, /git push origin HEAD:refs\/heads\/ai-qa\/issue-7-100/);
+  assert.match(joined, /git add -- features\/a\.feature/);
+  assert.ok(!/docs\/|ai-qa-out/.test(joined), 'QA reports are never committed');
   assert.ok(!/merge|--force|issue close|gh issue/.test(joined), 'never merges, force-pushes or closes the issue');
 });
 
@@ -431,4 +436,41 @@ test('the committed reference sample is complete, valid and fully trackable in a
   const root = path.join(__dirname, '..', '..');
   const ignored = files.filter((f) => fs.statSync(path.join(root, f)).isFile() && require('node:child_process').spawnSync('git', ['check-ignore', '-q', f], { cwd: root }).status === 0);
   assert.deepEqual(ignored, []);
+});
+
+test('scoped run: zero scenarios, zero steps or all-skipped steps are never PASSED', async () => {
+  const run = (report) => executeWithCorrections({ paths: ['features/AdminLogin.feature'], tags: ['@LOGIN-001'], allowedPaths: ['features/AdminLogin.feature'], tagIndex: {}, maxCorrections: 0, corrector: null, executionDir: tmp(), runner: () => ({ exitCode: 0, log: '', report }), saver: () => {} });
+  const scenario = (steps) => [{ elements: [{ type: 'scenario', tags: [{ name: '@LOGIN-001' }], steps }] }];
+  const step = (status) => ({ name: 's', result: { status } });
+  for (const [label, report] of [['empty report', []], ['no features', null], ['zero steps', scenario([])], ['all skipped', scenario([step('skipped'), step('skipped')])], ['all pending', scenario([step('pending')])]]) {
+    const r = await run(report);
+    assert.equal(r.finalStatus, 'ERROR', label);
+    assert.match(r.notes.join(' '), label === 'no features' ? /no JSON report/ : /nothing was verified/, label);
+  }
+  assert.equal((await run(scenario([step('passed'), step('passed')]))).finalStatus, 'PASSED', 'a scenario with passing steps still passes');
+});
+
+test('automation stage: a failed patch verification (handoff BLOCKED / stage FAILED / patch removed) makes the artifacts INVALID so execution never starts', () => {
+  const dir = tmp();
+  const manualDir = buildSample(tmp());
+  const cases = readJ(manualDir, 'manual-test-cases.json').testCases;
+  const cov = cases.map((c) => ({ testCaseId: c.id, requirementIds: c.requirementIds, status: 'COVERED', featureFile: 'features/AdminLogin.feature', scenarioName: 'x', tags: ['@LOGIN-001'], rationale: 'r' }));
+  const base = { meta: META, decision: 'NO_CHANGES_EXISTING_COVERAGE', coverage: cov, filesChanged: [], executionTags: ['@LOGIN-001'], executionPaths: ['features/AdminLogin.feature'], duplicateFindings: [], preExistingViolations: [] };
+  const handoff = (status) => ({ meta: META, fromAgent: 'automation-generation-agent', toAgent: 'review-agent', status, summary: 's', outputs: ['automation-result.json'], openQuestions: [], blockers: status === 'BLOCKED' ? ['Patch verification failed: path outside the writable areas: .github/x.yml'] : [] });
+  const matrix = { meta: META, stage: 'automation', rows: [] };
+  const errorsFor = ({ result = base, status = 'READY', patch, stageRun }) => {
+    writeJ(dir, 'automation-result.json', result); writeJ(dir, 'traceability-matrix.json', matrix); writeJ(dir, 'agent-handoff.json', handoff(status));
+    for (const f of ['automation.patch', 'stage-run.json']) fs.rmSync(path.join(dir, f), { force: true });
+    if (patch !== undefined) fs.writeFileSync(path.join(dir, 'automation.patch'), patch);
+    if (stageRun) writeJ(dir, 'stage-run.json', stageRun);
+    return validateAutomationStage({ dir, manualDir, runContext: { meta: META, writablePaths: ['features/', 'pages/', 'step_definitions/', 'utils/'] } }).errors;
+  };
+  const has = (errors, re) => errors.some((e) => re.test(e));
+  assert.ok(has(errorsFor({ status: 'BLOCKED' }), /did not complete \(handoff BLOCKED\)/), 'BLOCKED handoff');
+  assert.ok(has(errorsFor({ stageRun: { stage: 'automation', status: 'FAILED', reason: 'Patch verification failed: x' } }), /ended with status FAILED/), 'failed stage-run');
+  const code = { ...base, decision: 'NEW_AUTOMATION', filesChanged: [{ path: 'features/AdminLogin.feature', action: 'modified', reason: 'r' }] };
+  assert.ok(has(errorsFor({ result: code }), /no automation patch was exported/), 'code decision with the patch removed after a failed verification');
+  assert.ok(has(errorsFor({ result: code, patch: 'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n' }), /automation patch verification failed/), 'a bad patch is re-verified here too');
+  assert.ok(has(errorsFor({ patch: 'diff --git a/features/a.feature b/features/a.feature\n--- a/features/a.feature\n+++ b/features/a.feature\n@@ -1 +1,2 @@\n Feature: a\n+  # c\n' }), /NO_CHANGES_EXISTING_COVERAGE but a non-empty automation patch/));
+  assert.ok(!has(errorsFor({ stageRun: { stage: 'automation', status: 'OK' }, patch: '' }), /did not complete|ended with status|patch/), 'a clean mapping-only run is unaffected');
 });

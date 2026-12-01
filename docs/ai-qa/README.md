@@ -20,7 +20,33 @@ An issue labelled `ai-qa` triggers three **independent Claude sessions** that ex
 | 7 automation-generation-agent | **yes** | Anthropic only | map to existing coverage / minimal new automation → patch |
 | 8 automation-execution | correction sessions only | QA login for Cucumber; Anthropic for corrections (separate scrubbed process) | scoped Cucumber run, classify, ≤ 2 corrections |
 | 9 review-agent | **yes** | Anthropic only | independent audit, read-only on the repository |
-| 10 publish-results | no | `GITHUB_TOKEN` only | branch + **draft** PR + sticky issue comment |
+| 10 publish-results | no | `GITHUB_TOKEN` only | deterministic eligibility decision, sticky issue comment, and a **draft** PR **only** for validated automation code changes |
+
+## Publishing: comment always, pull request only for code
+
+Job 10 first evaluates `ai-qa/lib/publish-decision.js` (`decidePublishing`) from facts - job results, validated artifacts and the
+real `final.patch` - never from an agent's wording, and it runs **before** any branch, staging, commit, push or PR API call. It
+fails closed: anything it cannot establish means `COMMENT_ONLY`. No module name appears in it, so Login, Customers, Dashboard,
+Active Rides and every other registered module behave identically.
+
+| Situation | Issue comment | Branch / commit / draft PR | Decision / PR status |
+|---|---|---|---|
+| Existing automation fully covers the requirements (`NO_CHANGES_EXISTING_COVERAGE`, empty patch) | yes | **no** | `COMMENT_ONLY` / `NOT_REQUIRED` |
+| Only QA reports/artifacts exist; application defect without code change | yes | no | `COMMENT_ONLY` |
+| Any gate failed or did not run: manual/automation validation, generation, scoped execution, review (rejected or not run), Claude usage limit or authentication, stopped early, patch or integrity check | yes | no | `COMMENT_ONLY` / `BLOCKED` |
+| New or updated automation (`NEW_AUTOMATION` / `EXTENDED_EXISTING`) and every gate passed | yes | **yes, draft** | `COMMENT_AND_DRAFT_PR` / `ELIGIBLE` |
+| Issue not authorised | existing authorisation policy | no | `COMMENT_ONLY` |
+
+QA reports (requirement analysis, manual cases and results, defects, observations, locators, traceability, coverage, execution
+results, review, manifests, sanitisation and quality-gate reports) are **never committed**. They stay in the workflow artifacts
+(`ai-qa-manual-validated`, `ai-qa-automation`, `ai-qa-execution`, `ai-qa-review`, `ai-qa-publishing-decision`, ...) and the comment
+links the run. The only thing that can ever be committed is the verified patch under `features/ pages/ step_definitions/ utils/`,
+staged by explicit file name. The PR is always a draft and is never merged automatically.
+
+Module testing (UI elements, functional checks and, only when the issue authorises it, CRUD on generated synthetic records with
+verified cleanup) is generic across modules and needs no per-module secrets or login: see
+[TEST_DATA_LIFECYCLE.md](TEST_DATA_LIFECYCLE.md). Pre-provisioned fixtures are an optional mechanism:
+[SYNTHETIC_TEST_DATA.md](SYNTHETIC_TEST_DATA.md).
 
 ## Key design decisions
 
@@ -111,6 +137,13 @@ docs/ai-qa/                        this documentation
 | `UPLOAD_FAILURE_MEDIA` | optional | `true` uploads raw failure screenshots/videos of the **existing** pipeline as a separate 14-day artifact (never to Pages). Default off. |
 | `AI_QA_ALLOW_PRIVATE_NETWORK` | optional | `true` only on a self-hosted runner that must reach private addresses. |
 | `LOGIN_NAVIGATION_TIMEOUT_MS`, `BROWSER`, `HEADLESS`, `SLOW_MO`, … | optional | already used by the existing CI. |
+
+## Testing other modules (Customers, Fleets, Payments, ...)
+
+Any module registered in `ai-qa/config/modules.json` can be tested; requirements can be inline in the issue, in repository
+documents, or both; automation is created for modules that have none. See **`MODULES.md`** for registration, the issue form,
+the validation verdicts (`ACCEPTED`, `UNSUPPORTED_MODULE`, `INVALID_REQUIREMENTS`, `MISSING_REQUIREMENT_DOCUMENT`, `DUPLICATE`,
+`UNAUTHORIZED`, `BLOCKED_CONFIGURATION`) and how to re-run.
 
 ## Triggering the first run (Login proof of concept)
 

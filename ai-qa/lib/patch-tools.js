@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { REPO_ROOT } = require('./util');
-const { scanAddedLines } = require('./patch-gate');
+const { scanAddedLines, addedLinesByFile } = require('./patch-gate');
 
 /**
  * The agent never commits. Its working-tree changes are exported as a patch, and the patch is
@@ -17,6 +17,19 @@ const MAX_PATCH_BYTES = 512 * 1024;
 
 function git(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+}
+
+/**
+ * Trusted code and configuration that NO patch may touch, whatever the writable list says (defence in depth: the writable
+ * list is configuration; this list is not). Compared case-insensitively on a normalised path, so `Support/x` or
+ * `support\x` on a case-insensitive filesystem cannot slip through.
+ */
+const PROTECTED_PREFIXES = ['support/', 'ai-qa/', '.github/', '.claude/', '.git/', 'node_modules/'];
+const PROTECTED_FILES = new Set(['package.json', 'package-lock.json', 'cucumber.js', 'claude.md', '.env']);
+
+function isProtectedPath(file) {
+  const normalised = String(file).replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/\/{2,}/g, '/').toLowerCase();
+  return PROTECTED_FILES.has(normalised) || normalised.startsWith('.env.') || PROTECTED_PREFIXES.some((p) => normalised.startsWith(p));
 }
 
 function isAllowedPath(file, allowedPrefixes) {
@@ -62,7 +75,8 @@ function verifyPatch({ patchFile, allowedPrefixes }) {
   for (const match of body.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)) {
     if (match[1] !== match[2]) problems.push(`rename/copy is not permitted: ${match[1]} -> ${match[2]}`);
     files.push(match[2]);
-    if (!isAllowedPath(match[2], allowedPrefixes)) problems.push(`path outside the writable areas: ${match[2]}`);
+    if (isProtectedPath(match[1]) || isProtectedPath(match[2])) problems.push(`path outside the writable areas (protected trusted code/configuration): ${match[2]}`);
+    else if (!isAllowedPath(match[2], allowedPrefixes)) problems.push(`path outside the writable areas: ${match[2]}`);
   }
   if (/^deleted file mode/m.test(body)) problems.push('file deletion is not permitted');
   if (/^(?:new|old) mode 120000/m.test(body) || /^new file mode 120000/m.test(body)) problems.push('symbolic links are not permitted');
@@ -72,4 +86,19 @@ function verifyPatch({ patchFile, allowedPrefixes }) {
   return { problems, files };
 }
 
-module.exports = { collectPatch, verifyPatch, scanAddedLines, isAllowedPath, MAX_PATCH_BYTES };
+/**
+ * Is there anything worth a pull request? Automation SOURCE is a feature file, or a JavaScript file under pages/,
+ * step_definitions/ or utils/. A patch that only adds placeholders (.gitkeep), documents, or blank/comment-only lines
+ * changes no behaviour and is never a meaningful automation change, however many files it touches.
+ * Returns the source files that carry at least one added line of real content.
+ */
+const SOURCE_FILE = /^(?:features\/.+\.feature|(?:pages|step_definitions|utils)\/.+\.(?:c|m)?js)$/;
+const COMMENT_OR_BLANK = /^\s*(?:$|\/\/|\/\*|\*|#)/;
+
+function meaningfulAutomationFiles(body) {
+  return Object.entries(addedLinesByFile(body))
+    .filter(([file, lines]) => SOURCE_FILE.test(file) && lines.some((line) => !COMMENT_OR_BLANK.test(line)))
+    .map(([file]) => file);
+}
+
+module.exports = { collectPatch, verifyPatch, scanAddedLines, meaningfulAutomationFiles, isAllowedPath, isProtectedPath, MAX_PATCH_BYTES };

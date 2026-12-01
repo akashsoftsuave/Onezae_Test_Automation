@@ -5,6 +5,8 @@ const path = require('node:path');
 const { redactText } = require('./sanitize');
 const { readJson } = require('./util');
 const { resolveStatus, ICON } = require('./status');
+const { renderVerdictMarkdown, sanitizeVerdict } = require('./issue-verdict');
+const { sanitizeDecision } = require('./publish-decision');
 
 const MAX_COMMENT_CHARS = 60000;
 const JOBS = [
@@ -29,13 +31,56 @@ function load(file) {
   }
 }
 
+// Workflow artifacts that hold the reports; listed only for stages that ran. Reports are never committed to the repository.
+const STAGE_ARTIFACTS = [
+  ['validate-manual-artifacts', 'ai-qa-manual-validated', (job) => job.outputs && job.outputs.valid === 'true'],
+  ['validate-manual-artifacts', 'ai-qa-manual-validation-report'],
+  ['automation-generation-agent', 'ai-qa-automation'],
+  ['automation-execution', 'ai-qa-execution'],
+  ['review-agent', 'ai-qa-review']
+];
+
+function referencedArtifacts(needs) {
+  const names = STAGE_ARTIFACTS.filter(([id, , when]) => {
+    const job = needs[id] || {};
+    return (job.result || 'skipped') !== 'skipped' && (!when || when(job));
+  }).map(([, name]) => name);
+  return [...names, 'ai-qa-publishing-decision'];
+}
+
+const DECISION_LABEL = {
+  COMMENT_ONLY: 'COMMENT_ONLY — this comment is the result; no branch, commit or pull request was created',
+  COMMENT_AND_DRAFT_PR: 'COMMENT_AND_DRAFT_PR — new or updated automation code passed every quality gate'
+};
+
+function renderPublishing(d) {
+  const out = ['### Publishing decision', '', `- Decision: **${DECISION_LABEL[d.decision]}**`, `- Pull request status: **${d.prStatus}**`, `- Reason: \`${d.primaryReason.code}\` — ${clip(d.primaryReason.message, 300)}`];
+  const others = d.reasons.slice(1);
+  if (others.length > 0) out.push(...others.map((r) => `- Also: \`${r.code}\` — ${clip(r.message, 300)}`));
+  if (d.patch && d.patch.files.length > 0) out.push(`- Patch files: ${d.patch.files.map((f) => `\`${clip(f, 120)}\``).join(', ')}`);
+  if (d.gates.length > 0) {
+    out.push('', '| Quality gate | Result |', '|---|---|', ...d.gates.map((g) => `| ${clip(g.label, 120)} | ${g.result}${g.detail ? ` — ${clip(g.detail, 160)}` : ''} |`));
+  }
+  out.push('');
+  return out;
+}
+
+function noPrExplanation(d) {
+  if (d.prStatus === 'NOT_REQUIRED') return 'not required: existing automation already covers the requirements, so no code change was made';
+  return `not created (${clip(d.primaryReason.code, 60)})`;
+}
+
 /**
  * Renders the sticky issue comment. Every value is sanitised and length-capped because the data
  * originates from agents that processed untrusted content.
  */
-function renderComment({ issueNumber, runId, repository, serverUrl = 'https://github.com', needs = {}, outRoot, prUrl, branch, extraBlockers = [], stopAfter }) {
+function renderComment({ issueNumber, runId, repository, serverUrl = 'https://github.com', needs = {}, outRoot, decision, prUrl, branch, extraBlockers = [], stopAfter }) {
   const runUrl = `${serverUrl}/${repository}/actions/runs/${runId}`;
   const lines = [`<!-- ai-qa-run issue=${issueNumber} -->`, `## 🤖 AI QA workflow — run [${runId}](${runUrl})`, ''];
+
+  // The validation verdict comes first: when the issue was not accepted this is the only thing the requester needs.
+  const verdict = sanitizeVerdict(load(path.join(outRoot, 'validation', 'issue-validation.json')));
+  if (verdict) lines.push(renderVerdictMarkdown(verdict), '');
 
   lines.push('### Workflow status', '', '| Stage | Result |', '|---|---|');
   for (const [id, label] of JOBS) {
@@ -52,7 +97,8 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
     if (report.overall === 'PENDING_CONFIGURATION' && (report.blockers || []).length === 0) blockers.push(`${label}: PENDING_CONFIGURATION`);
   }
   const issueContext = load(path.join(outRoot, 'issue', 'issue-context.json'));
-  if (issueContext && issueContext.validation && issueContext.validation.valid === false) for (const e of issueContext.validation.errors) blockers.push(`Issue form: ${clip(e, 300)}`);
+  // (The verdict section above already lists the findings; this stays for runs whose verdict artifact is unavailable.)
+  if (!verdict && issueContext && issueContext.validation && issueContext.validation.valid === false) for (const e of issueContext.validation.errors) blockers.push(`Issue form: ${clip(e, 300)}`);
   if (blockers.length > 0) lines.push('### Blockers', '', ...blockers.map((b) => `- ${b}`), '');
 
   const manual = path.join(outRoot, 'manual');
@@ -72,6 +118,20 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
       lines.push(`| ${c.id} | ${clip(c.title, 120)} | ${e ? e.status : 'NOT_EXECUTED'} | ${clip(e?.actualResult, 200)} |`);
     }
     lines.push('');
+    // Data operations and test-data lifecycle: what was authorised, what changed data, and whether cleanup completed.
+    const changing = cases.testCases.filter((c) => ['create', 'update', 'delete'].includes(c.operation));
+    const authorised = issueContext && Array.isArray(issueContext.authorizedOperations) ? issueContext.authorizedOperations : ['read'];
+    lines.push(`Authorised data operations (from the issue's testing scope): **${authorised.map((o) => clip(o, 10)).join(', ')}**.${changing.length === 0 ? ' No test case changed data.' : ''}`, '');
+    if (changing.length > 0) {
+      lines.push('| Test case | Operation | Cleanup of synthetic records |', '|---|---|---|');
+      for (const c of changing) {
+        const e = byId.get(c.id);
+        lines.push(`| ${c.id} | ${c.operation} | ${e && e.cleanup ? `${e.cleanup.status}${e.cleanup.note ? ` — ${clip(e.cleanup.note, 160)}` : ''}` : 'not recorded'} |`);
+      }
+      const failedCleanup = changing.filter((c) => byId.get(c.id) && byId.get(c.id).cleanup && byId.get(c.id).cleanup.status === 'FAILED');
+      if (failedCleanup.length > 0) lines.push('', `⚠️ **Cleanup failed** for ${failedCleanup.map((c) => c.id).join(', ')}: synthetic \`AUTOQA-\` test records may remain in the QA application and need manual removal.`);
+      lines.push('');
+    }
   }
   const defects = manualValid ? load(path.join(manual, 'defects.json')) : null;
   if (defects) {
@@ -93,7 +153,7 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
   const execution = load(path.join(outRoot, 'execution', 'execution-summary.json'));
   if (execution) {
     const last = execution.attempts[execution.attempts.length - 1];
-    lines.push('### Scoped execution', '', `Result: **${execution.finalStatus}** · attempts ${execution.attempts.length} · corrections ${execution.corrections.used}/${execution.corrections.max}${last ? ` · scenarios ${last.totals.scenarios} (passed ${last.totals.passed}, failed ${last.totals.failed})` : ''}`, '');
+    lines.push('### Scoped execution', '', `Result: **${execution.finalStatus}** · attempts ${execution.attempts.length} · corrections ${execution.corrections.used}/${execution.corrections.max}${last ? ` · scenarios ${last.totals.scenarios} (passed ${last.totals.passed}, failed ${last.totals.failed}${last.totals.blocked ? `, BLOCKED ${last.totals.blocked}` : ''})` : ''}`, '');
     const failing = execution.attempts.flatMap((a) => a.failures.map((f) => ({ ...f, attempt: a.n })));
     if (failing.length > 0) lines.push('| Attempt | Scenario | Classification | Confidence |', '|---|---|---|---|', ...failing.map((f) => `| ${f.attempt} | ${clip(f.scenario, 100)} | ${f.classification} | ${f.confidence} |`), '');
     for (const note of execution.notes || []) lines.push(`- ${clip(note, 200)}`);
@@ -107,9 +167,14 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
     if (notable.length > 0) lines.push(...notable.map((f) => `- [${f.severity}] ${clip(f.file, 80)}${f.line ? `:${f.line}` : ''} — ${clip(f.issue, 200)}`), '');
   }
 
-  lines.push('### Artifacts and pull request', '', `- Workflow run and artifacts: ${runUrl}`);
+  const publishing = decision ? sanitizeDecision(decision) : null;
+  if (publishing) lines.push(...renderPublishing(publishing));
+
+  lines.push('### Artifacts and pull request', '', `- Workflow run: ${runUrl}`);
+  const artifacts = referencedArtifacts(needs);
+  if (artifacts.length > 0) lines.push(`- Reports and evidence are stored as workflow artifacts (not committed to the repository): ${artifacts.map((a) => `\`${a}\``).join(', ')}`);
   if (prUrl) lines.push(`- Draft pull request: ${prUrl}${branch ? ` (branch \`${branch}\`)` : ''}`);
-  else lines.push('- Draft pull request: none (no meaningful code or documentation changes, or a blocker prevented it)');
+  else lines.push(`- Draft pull request: none${publishing ? ` — ${noPrExplanation(publishing)}` : ' (see the blockers above)'}`);
   lines.push('', '_Generated by the AI QA workflow. Nothing here was merged and the issue was not closed. Artifact retention is limited; screenshots and raw browser data are not published here._');
 
   let body = lines.join('\n');

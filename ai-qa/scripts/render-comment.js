@@ -10,7 +10,11 @@ const { parseArgs, REPO_ROOT } = require('../lib/util');
 
 const args = parseArgs(process.argv.slice(2));
 const needs = process.env.AI_QA_NEEDS_JSON ? JSON.parse(process.env.AI_QA_NEEDS_JSON) : {};
+// Optional: the decision written by publish.js (ai-qa-out/publishing/publishing-decision.json). The comment renderer re-validates it.
+const decisionFile = args.decision ? path.resolve(REPO_ROOT, args.decision) : null;
+const decision = decisionFile && fs.existsSync(decisionFile) ? JSON.parse(fs.readFileSync(decisionFile, 'utf8')) : undefined;
 const body = renderComment({
+  decision,
   issueNumber: Number(args.issue),
   runId: args['run-id'],
   repository: args.repository,

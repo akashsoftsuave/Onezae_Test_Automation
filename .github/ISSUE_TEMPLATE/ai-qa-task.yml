@@ -17,9 +17,19 @@ body:
     id: target_module
     attributes:
       label: Target module
-      description: Only enabled modules can be selected (see `ai-qa/config/modules.json`).
+      description: Only registered, enabled modules are accepted (see `ai-qa/config/modules.json` and `docs/ai-qa/MODULES.md`). A module that is not listed here must first be registered by a maintainer.
       options:
         - Login
+        - Dashboard
+        - Customers
+        - Active Rides
+        - Rides Operations
+        - Fleets
+        - Payments
+        - Reports
+        - Promotions
+        - Support and Tickets
+        - Settings
     validations:
       required: true
   - type: textarea
@@ -48,6 +58,16 @@ body:
     validations:
       required: false
   - type: textarea
+    id: application_flows
+    attributes:
+      label: Application flows
+      description: Optional. User journeys written directly here (numbered steps, one flow per paragraph) - use this instead of, or together with, the references below. The platform tests only what is written; it never invents flows.
+      placeholder: |
+        1. Sign in as the QA admin, open Customers from the side menu.
+        2. Search for a customer; the list filters to matching rows.
+    validations:
+      required: false
+  - type: textarea
     id: flow_references
     attributes:
       label: Application flow references
@@ -67,7 +87,9 @@ body:
     id: testing_scope
     attributes:
       label: Testing scope
-      description: What is in scope and what is explicitly out of scope. The proof of concept is limited to five scenarios.
+      description: |
+        What is in scope and what is explicitly out of scope. The proof of concept is limited to five scenarios.
+        Testing is READ-ONLY unless you authorise more with a line such as `Authorized operations: read, create, update, delete` (or `CRUD`). Only operations named there are performed, and only on synthetic records created for the run.
     validations:
       required: true
   - type: textarea

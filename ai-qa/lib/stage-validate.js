@@ -5,6 +5,8 @@ const path = require('node:path');
 const { ARTIFACT_SCHEMAS, validate } = require('./schemas');
 const { findSensitive } = require('./sanitize');
 const { listFiles, readJson, toPosix, REPO_ROOT } = require('./util');
+const { verifyPatch } = require('./patch-tools');
+const { stateChangingMethods } = require('./patch-gate');
 
 function loadValidated(dir, file, errors) {
   const full = path.join(dir, file);
@@ -119,6 +121,37 @@ function validateAutomationStage({ dir, manualDir, runContext, repoRoot = REPO_R
   }
 
   if (handoff && handoff.fromAgent !== 'automation-generation-agent') errors.push('agent-handoff: fromAgent must be automation-generation-agent');
+
+  // The stage itself must have completed: a failed patch verification (or any other stage failure) leaves handoff BLOCKED /
+  // stage-run FAILED, and that must stop execution even if the remaining files look well-formed.
+  if (handoff && handoff.status === 'BLOCKED') errors.push(`automation stage did not complete (handoff BLOCKED)${handoff.blockers && handoff.blockers[0] ? `: ${String(handoff.blockers[0]).slice(0, 200)}` : ''}`);
+  const stageRunFile = path.join(dir, 'stage-run.json');
+  if (fs.existsSync(stageRunFile)) {
+    const stageRun = readJson(stageRunFile);
+    if (stageRun.status && stageRun.status !== 'OK') errors.push(`automation stage ended with status ${stageRun.status}${stageRun.reason ? `: ${String(stageRun.reason).slice(0, 200)}` : ''}`);
+  }
+  // The decision, the declared files and the exported patch must agree, and the patch must pass verification.
+  if (result) {
+    const patchFile = path.join(dir, 'automation.patch');
+    const patchBody = fs.existsSync(patchFile) ? fs.readFileSync(patchFile, 'utf8') : '';
+    const codeChange = ['EXTENDED_EXISTING', 'NEW_AUTOMATION'].includes(result.decision);
+    if (codeChange && patchBody.trim().length === 0) errors.push(`decision ${result.decision} but no automation patch was exported (patch missing, empty or rejected)`);
+    if (result.decision === 'NO_CHANGES_EXISTING_COVERAGE' && patchBody.trim().length > 0) errors.push('decision NO_CHANGES_EXISTING_COVERAGE but a non-empty automation patch exists');
+    if (patchBody.trim().length > 0) {
+      const verdict = verifyPatch({ patchFile, allowedPrefixes: runContext?.writablePaths || ['features/', 'pages/', 'step_definitions/', 'utils/'] });
+      for (const problem of verdict.problems.slice(0, 5)) errors.push(`automation patch verification failed: ${problem}`);
+      for (const f of result.filesChanged) if (!verdict.files.includes(f.path)) errors.push(`filesChanged lists ${f.path}, which is not in the automation patch`);
+      // Authorisation: a read-only issue is never expanded into state-changing automation. Operations come from the issue's
+      // testing scope (authorizedOperations); anything the patch adds beyond them is rejected.
+      if (Array.isArray(runContext?.authorizedOperations)) {
+        const added = {};
+        for (const m of stateChangingMethods(patchBody)) (added[m.operation] = added[m.operation] || []).push(`${m.name}()`);
+        for (const [operation, names] of Object.entries(added)) {
+          if (!runContext.authorizedOperations.includes(operation)) errors.push(`automation patch adds ${operation} operation(s) ${[...new Set(names)].slice(0, 3).join(', ')}, but the issue authorises only: ${runContext.authorizedOperations.join(', ')}`);
+        }
+      }
+    }
+  }
   scanText(dir, errors, secretValues);
   return { errors, warnings, data: { result, matrix } };
 }

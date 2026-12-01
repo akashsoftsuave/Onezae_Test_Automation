@@ -32,6 +32,8 @@
           "requirementIds": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/requirementId" } },
           "priority": { "$ref": "common.schema.json#/$defs/priority" },
           "type": { "enum": ["positive", "negative", "validation", "boundary", "navigation", "session", "ui"] },
+          "operation": { "enum": ["read", "create", "update", "delete"], "description": "Optional. The data operation this case performs. create/update/delete need explicit authorisation in the issue's testing scope and act only on synthetic records created in this run." },
+          "coverage": { "enum": ["documented", "additional"], "description": "Optional. documented = stated by the requirement documents or acceptance criteria; additional = extra QA coverage (UI element checks, boundary cases) that no document states." },
           "preconditions": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/shortText" }, "maxItems": 10 },
           "testData": {
             "type": "array",

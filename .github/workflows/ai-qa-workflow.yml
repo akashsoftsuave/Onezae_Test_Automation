@@ -63,10 +63,13 @@ jobs:
       actions: read   # list this workflow's recent runs for the duplicate-trigger guard
     outputs:
       authorized: ${{ steps.authz.outputs.authorized == 'true' && steps.dedupe.outputs.duplicate != 'true' }}
+      # `valid` is 'true' ONLY when the verdict is ACCEPTED; every testing job below is gated on it.
       valid: ${{ steps.parse.outputs.valid }}
       module: ${{ steps.parse.outputs.module }}
+      # ACCEPTED | UNSUPPORTED_MODULE | INVALID_REQUIREMENTS | MISSING_REQUIREMENT_DOCUMENT | DUPLICATE | UNAUTHORIZED | BLOCKED_CONFIGURATION
+      status: ${{ steps.verdict.outputs.status }}
     steps:
-      - name: Check out the default-branch code
+      - name: Check out the code of the triggering ref (dispatch runs use the branch you chose, issues events use the default branch)
         uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -124,6 +127,31 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --run-id "$GITHUB_RUN_ID" \
             --sha "$GITHUB_SHA"
+
+      # A green job 1 only means "the validation ran". THIS step states the outcome (ACCEPTED, UNSUPPORTED_MODULE,
+      # INVALID_REQUIREMENTS, MISSING_REQUIREMENT_DOCUMENT, DUPLICATE, UNAUTHORIZED, BLOCKED_CONFIGURATION) in the log,
+      # the job summary, a run annotation and the ai-qa-issue-validation artifact. It never fails the job.
+      - name: Report the issue validation verdict
+        id: verdict
+        if: ${{ always() }}
+        env:
+          AI_QA_ISSUE_NUMBER: ${{ env.ISSUE_NUMBER }}
+          AI_QA_TRIGGER: ${{ github.event_name == 'workflow_dispatch' && 'workflow_dispatch' || format('issues.{0}', github.event.action) }}
+          AI_QA_AUTHORIZED: ${{ steps.authz.outputs.authorized }}
+          AI_QA_AUTH_REASON: ${{ steps.authz.outputs.reason }}
+          AI_QA_DUPLICATE: ${{ steps.dedupe.outputs.duplicate }}
+          AI_QA_FETCH_OK: ${{ steps.fetch.outputs.ok }}
+          AI_QA_FETCH_REASON: ${{ steps.fetch.outputs.reason }}
+        run: node ai-qa/scripts/issue-verdict.js
+
+      - name: Upload the validation verdict
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-issue-validation
+          path: ai-qa-out/validation
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
 
       - name: Upload issue context
         if: steps.parse.outcome == 'success'
@@ -627,6 +655,13 @@ jobs:
           QA_BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
           QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
           QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          # OPTIONAL approved fixtures (support/syntheticData.js), for scenarios that genuinely need a pre-provisioned record. Ordinary
+          # module testing needs neither: scenarios that change data generate and clean up their own AUTOQA- records (support/
+          # testRecords.js). Secrets, never repository variables (variables are not masked). Unset => only fixture-tagged scenarios are
+          # BLOCKED (never passed, skipped or pointed at other data). This step only; no agent job, no Claude process and no generated
+          # code ever reads these names.
+          QA_SYNTHETIC_CUSTOMER_NAME: ${{ secrets.QA_SYNTHETIC_CUSTOMER_NAME }}
+          QA_SYNTHETIC_CUSTOMER_ID: ${{ secrets.QA_SYNTHETIC_CUSTOMER_ID }}
           AI_QA_ALLOWED_HOST_PATTERNS: ${{ vars.AI_QA_ALLOWED_HOST_PATTERNS }}
           AI_QA_DENIED_HOST_PATTERNS: ${{ vars.AI_QA_DENIED_HOST_PATTERNS }}
           AI_QA_ALLOW_PRIVATE_NETWORK: ${{ vars.AI_QA_ALLOW_PRIVATE_NETWORK }}
@@ -649,6 +684,8 @@ jobs:
           ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
           QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
           QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          QA_SYNTHETIC_CUSTOMER_NAME: ${{ secrets.QA_SYNTHETIC_CUSTOMER_NAME }}
+          QA_SYNTHETIC_CUSTOMER_ID: ${{ secrets.QA_SYNTHETIC_CUSTOMER_ID }}
         run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/execution
       - name: Upload execution results (reports, summary, final patch)
         if: always()
@@ -748,8 +785,10 @@ jobs:
 
   # ---------------------------------------------------------------------------------------------
   # 10. publish-results: the ONLY job with write permissions and the only place a branch/PR/comment
-  #     is created. It holds no Claude or QA secret, installs no dependencies, re-verifies the patch,
-  #     opens a DRAFT PR, never merges, never closes the issue, never publishes to GitHub Pages.
+  #     is created. It holds no Claude or QA secret, installs no dependencies, decides eligibility
+  #     deterministically (COMMENT_ONLY vs COMMENT_AND_DRAFT_PR) before touching git, re-verifies the patch,
+  #     opens a DRAFT PR only for validated automation code changes, never merges, never closes the issue,
+  #     never commits QA reports and never publishes to GitHub Pages.
   # ---------------------------------------------------------------------------------------------
   publish-results:
     name: 10 · Publish results
@@ -771,7 +810,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - name: Check out the default-branch code
+      - name: Check out the code of the triggering ref (the pull-request base)
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -787,6 +826,12 @@ jobs:
       # Every download below is conditional on the producing job having RUN. A stage that was skipped on purpose
       # (stop_after, or blocked by an earlier stage) uploaded nothing, so asking for its artifact would only create
       # misleading "artifact not found" noise. continue-on-error remains for a job that crashed before uploading.
+      - name: Download the issue validation verdict
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-validation
+          path: ai-qa-out/validation
       - name: Download preflight reports
         if: ${{ needs.environment-preflight.result != 'skipped' || needs.claude-connectivity.result != 'skipped' || needs.browser-connectivity.result != 'skipped' }}
         continue-on-error: true
@@ -831,15 +876,27 @@ jobs:
         with:
           name: ai-qa-review
           path: ai-qa-out/review
-      - name: Publish the issue comment and draft pull request
+      # The eligibility decision (ai-qa/lib/publish-decision.js) runs first inside publish.js. A branch, commit, push and
+      # draft PR happen ONLY for validated automation code changes; otherwise the issue comment is the whole result.
+      - name: Publish the issue comment (decision first; a draft pull request only for eligible code changes)
         env:
           GH_TOKEN: ${{ github.token }}
           AI_QA_NEEDS_JSON: ${{ toJSON(needs) }}
           AI_QA_STOP_AFTER: ${{ github.event.inputs.stop_after }}
-          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          # The branch this run checked out and tested IS the pull-request base: a run dispatched on the clean POC branch
+          # branches from it and proposes back into it, never into the default branch. publish.js refuses any other base.
+          BASE_BRANCH: ${{ github.ref_name }}
         run: |
           node ai-qa/scripts/publish.js \
             --issue "$ISSUE_NUMBER" \
             --run-id "$GITHUB_RUN_ID" \
             --repository "$GITHUB_REPOSITORY" \
             --base "$BASE_BRANCH"
+      - name: Upload the publishing decision (reports stay in workflow artifacts, never in the repository)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-publishing-decision
+          path: ai-qa-out/publishing
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}

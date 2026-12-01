@@ -9,6 +9,10 @@ Legend: `NOT_IMPLEMENTED` · `IMPLEMENTED` (code exists, not exercised) · `LOCA
 Last local validation (this machine, Windows 11, Node 24, `claude` 2.1.332, Playwright 1.64, `@playwright/mcp` 0.0.86):
 `npm run ai-qa:test` → see "Local validation results" at the bottom. `npm run test:dry-run` → 6 scenarios / 37 steps bind (existing Login suite unchanged).
 
+## Deployment note
+
+`issues` (opened/labeled) events always run the workflow from the **default branch**, while `workflow_dispatch` runs the ref you choose. The corrections must therefore be on `main` for label-triggered runs and on the dispatched branch for manual runs. At the time of writing `main` is two commits behind `feature/ai-qa-module-registry` (module registry), so a label-triggered Customers run would use a workflow that does not know the module.
+
 ## Components
 
 | # | Component | Status | Evidence / what remains |
@@ -33,7 +37,10 @@ Last local validation (this machine, Windows 11, Node 24, `claude` 2.1.332, Play
 | 18 | Scoped execution via the existing Cucumber runner + reports | LOCALLY_VERIFIED | the real Login suite (5 scenarios) passed against a local stand-in app through `support/run-tests-with-report.js`; **never run against the real OneZae QA app** |
 | 19 | Failure classification + ≤ 2 bounded corrections | LOCALLY_VERIFIED | app defects never trigger a correction; automation defects do, without QA credentials |
 | 20 | Review stage + validation | LOCALLY_VERIFIED with a fake agent | |
-| 21 | Publishing (comment, branch, draft PR) | IMPLEMENTED; planning LOCALLY_VERIFIED (dry-run, fake `gh`) | real push/PR/comment → CI; requires "Allow Actions to create PRs" → PENDING_CONFIGURATION |
+| 21 | Publishing: deterministic eligibility (`COMMENT_ONLY` vs `COMMENT_AND_DRAFT_PR`), comment, branch, draft PR for code changes only | IMPLEMENTED; decision matrix, mutation-checked, LOCALLY_VERIFIED (unit + e2e dry-run, fake `gh`); fixes run 46619169750 / PR #6 | real push/PR/comment → CI; requires "Allow Actions to create PRs" → PENDING_CONFIGURATION |
+| 21b | Optional approved fixtures: trusted interface, protected path, BLOCKED scenarios, redaction, preflight | IMPLEMENTED; LOCALLY_VERIFIED with the real Cucumber runner and hooks | the two `QA_SYNTHETIC_*` secrets are OPTIONAL (only fixture-tagged scenarios); not run in CI |
+| 21c | Module testing with generated synthetic data: issue-authorised operations (read-only default), UI checklist, CRUD lifecycle, owned-record guard, verified cleanup, manual `operation`/`coverage`/`cleanup` fields | IMPLEMENTED; LOCALLY_VERIFIED (unit tests, mutation-checked, real Cucumber run through the hooks) | agent behaviour (does the model follow the new instructions?) and the real QA app (CRUD controls, cleanup) → CI; Customers requirement documents (A-4.5, SOW 5.4) are not in the repository |
+| 21d | Report-only PR regression (issue 3 → PR #6, issue 5 → PR #7 and #8): deterministic eligibility, no report is ever committed, three layers against `PASSED` with 0 scenarios (execution stage, run-time missing-file check, publisher evidence check), failed/missing patch blocks execution, real-git test that the approved patch is what is committed | IMPLEMENTED; LOCALLY_VERIFIED, including a replay of the real artifacts of run 46633935308 | **uncommitted**: the deployed platform (848f9da) still has the old behaviour until the corrections are committed and pushed; not CI_VERIFIED |
 | 22 | Documentation, security checklist, troubleshooting | IMPLEMENTED | |
 | 23 | Self-hosted runner support | IMPLEMENTED (documented, `AI_QA_ALLOW_PRIVATE_NETWORK`) | **no runner infrastructure created** (not authorised) |
 | 24 | Login proof of concept issue + requirement docs | IMPLEMENTED | parsed and executed end-to-end locally with fake agents |
@@ -62,7 +69,7 @@ Last local validation (this machine, Windows 11, Node 24, `claude` 2.1.332, Play
 - [ ] Job 7 maps the five scenarios to `@LOGIN-001…005` (existing coverage), produces an **empty** patch and no duplicate scenarios.
 - [ ] Job 8 runs exactly those five scenarios (log shows `--tags "@LOGIN-001 or … @LOGIN-005"`), reports in `ai-qa-execution`; failures (if any) classified sensibly.
 - [ ] Job 9 review result is schema-valid; any real product defect is *not* turned into `CHANGES_REQUIRED`.
-- [ ] Job 10: sticky comment created, then **updated** on a second run; draft PR opened only when there is a meaningful change; no merge, issue stays open.
+- [ ] Job 10: sticky comment created, then **updated** on a second run; with existing coverage sufficient (issue 3, Login) the comment says `COMMENT_ONLY` / `NOT_REQUIRED` and **no** branch, commit or PR exists; a run with new validated automation gets a draft PR containing only `features/ pages/ step_definitions/ utils/` files; `ai-qa-publishing-decision` is uploaded; no merge, issue stays open.
 - [ ] Concurrency: two quick label events for one issue serialise instead of running in parallel.
 - [ ] Artifact retention and sizes are as expected; nothing was published to GitHub Pages.
 
@@ -86,4 +93,5 @@ Last local validation (this machine, Windows 11, Node 24, `claude` 2.1.332, Play
 | `npm run test:dry-run` (existing framework) | 6 scenarios / 37 steps bind, unchanged |
 | Real `claude` 2.1.332 argument acceptance (no credentials, dead API URL, empty HOME) | all flags and `--agent`, `--settings` hooks, `--mcp-config` (both modes) accepted; failed only at the API call (ECONNREFUSED), as expected |
 | Manual-artifact quality gate, bounded corrections, status vocabulary (added after run 46594267005) | **LOCALLY_VERIFIED** with a scripted fake `claude`: gate, 7 rejection attacks, correction limit, credential hard-stop, end-to-end leak → correct → validate; **not CI_VERIFIED**. Whether a real model follows the new hygiene rules and the correction prompt is unverified until a real run. |
+| Module registry, inline requirements, validation verdicts (added after the Login-works / Customers-skipped incident, issue 5) | **LOCALLY_VERIFIED** (`ai-qa/tests/module-registry.test.js`, 26 tests, real parser/verdict scripts); root cause confirmed by reproduction with the real parser (`Target module "Customers" is not a registered module`). **Not CI_VERIFIED**: the fix has not run on GitHub; issue 5 must run to `ACCEPTED` and complete in Actions first. |
 | Not executed | any GitHub Actions run, any real Claude model call, the real OneZae QA application |

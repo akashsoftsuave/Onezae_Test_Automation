@@ -11,10 +11,24 @@ const { redactText } = require('./sanitize');
 
 const CLASSES = [
   'APPLICATION_DEFECT', 'AUTOMATION_CODE_DEFECT', 'ENVIRONMENT_ISSUE', 'TEST_DATA_ISSUE',
-  'AUTHENTICATION_ISSUE', 'REQUIREMENT_AMBIGUITY', 'INFRASTRUCTURE_ISSUE'
+  'AUTHENTICATION_ISSUE', 'REQUIREMENT_AMBIGUITY', 'INFRASTRUCTURE_ISSUE', 'FIXTURE_UNAVAILABLE'
 ];
 
 const RULES = [
+  // Thrown by support/syntheticData.js from the Before hook. Not an application or automation defect: the approved synthetic
+  // fixture the scenario needs is not provisioned, so the scenario is BLOCKED. Must stay first (other rules match "configured").
+  { re: /SYNTHETIC_FIXTURE_UNAVAILABLE/,
+    cls: 'FIXTURE_UNAVAILABLE', confidence: 'high', why: 'an approved synthetic test-data fixture required by the scenario is not provisioned; the scenario is BLOCKED, not failed, and no substitute data is used' },
+  // support/testRecords.js (test-data lifecycle). A record that cannot safely be created, or an operation the issue did not
+  // authorise, BLOCKS the scenario: nothing was verified, nothing was changed and no existing record is used instead.
+  { re: /TEST_RECORD_BLOCKED|TEST_OPERATION_NOT_AUTHORIZED/,
+    cls: 'FIXTURE_UNAVAILABLE', confidence: 'high', why: 'the scenario needs a synthetic record that cannot safely be created, or an operation the issue did not authorise; it is BLOCKED and no existing record is used' },
+  // The automation tried to modify/delete a record it did not create: a genuine automation defect (never "fixed" by touching real data).
+  { re: /TEST_RECORD_NOT_OWNED/,
+    cls: 'AUTOMATION_CODE_DEFECT', confidence: 'high', why: 'the automation attempted to modify or delete a record it did not create in this scenario; it must act only on its own synthetic records' },
+  // Cleanup of the scenario's synthetic records did not complete or could not be verified: reported, with the leftovers named.
+  { re: /TEST_DATA_CLEANUP_FAILED/,
+    cls: 'TEST_DATA_ISSUE', confidence: 'high', why: 'synthetic records created by the scenario could not be cleaned up or verified removed; they need manual removal' },
   { re: /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_TUNNEL|ERR_NETWORK|net::ERR_|getaddrinfo|socket hang up|Executable doesn't exist|browserType\.launch|Target page, context or browser has been closed/i,
     cls: 'INFRASTRUCTURE_ISSUE', confidence: 'high', why: 'network/DNS/browser-launch error unrelated to the scenario logic' },
   { re: /\b50[234]\b|Bad Gateway|Service Unavailable|Gateway Time-?out|developer tunnel/i,
@@ -59,22 +73,25 @@ function classifyFailure({ message, step = '', manualStatus, clarificationRequir
 }
 
 /** Condense a Cucumber JSON report into totals + failing scenarios. */
-function summarizeCucumberReport(report, { tagIndex = {} } = {}) {
-  const totals = { scenarios: 0, passed: 0, failed: 0, undefined: 0, skipped: 0 };
+function summarizeCucumberReport(report, { tagIndex = {}, secretValues = [] } = {}) {
+  const totals = { scenarios: 0, passed: 0, failed: 0, undefined: 0, skipped: 0 }; // `blocked` is added only when a fixture was unavailable
   const failures = [];
+  // Scenarios that carry no proof: zero steps, or no step actually passed (all skipped/pending). They can never make a run PASSED.
+  let unproven = 0;
   for (const feature of report || []) {
     for (const scenario of feature.elements || []) {
       if (scenario.type && scenario.type !== 'scenario') continue;
       totals.scenarios += 1;
       const steps = (scenario.steps || []).filter((s) => !s.hidden);
-      const failedStep = steps.find((s) => s.result && ['failed', 'undefined', 'ambiguous'].includes(s.result.status));
+      // A failing Before/After hook is a HIDDEN step in Cucumber's JSON, and the visible steps are then merely 'skipped':
+      // look at every step, or the failure is invisible.
+      const failedStep = (scenario.steps || []).find((s) => s.result && ['failed', 'undefined', 'ambiguous'].includes(s.result.status));
       if (!failedStep) {
+        if (!steps.some((s) => s.result && s.result.status === 'passed')) unproven += 1;
         if (steps.length && steps.every((s) => s.result && s.result.status === 'skipped')) totals.skipped += 1;
         else totals.passed += 1;
         continue;
       }
-      if (failedStep.result.status === 'undefined') totals.undefined += 1;
-      else totals.failed += 1;
       const tags = (scenario.tags || []).map((t) => t.name);
       const raw = failedStep.result.error_message || (failedStep.result.status === 'undefined'
         ? `Undefined. Implement with the following snippet: no step definition matches "${failedStep.name}"`
@@ -83,13 +100,17 @@ function summarizeCucumberReport(report, { tagIndex = {} } = {}) {
       failures.push({
         scenario: String(scenario.name || '').slice(0, 300),
         tags,
-        step: `${failedStep.keyword || ''}${failedStep.name || ''}`.trim().slice(0, 300),
-        message: redactText(String(raw).split('\n').slice(0, 8).join('\n')).slice(0, 1500),
+        step: `${failedStep.keyword || ''}${failedStep.name || ''}`.trim().slice(0, 300) || 'hook',
+        message: redactText(String(raw).split('\n').slice(0, 8).join('\n'), { secretValues }).slice(0, 1500),
         ...classifyFailure({ message: raw, step: failedStep.name, manualStatus: context.manualStatus, clarificationRequired: context.clarificationRequired })
       });
+      const recorded = failures[failures.length - 1];
+      if (recorded.classification === 'FIXTURE_UNAVAILABLE') totals.blocked = (totals.blocked || 0) + 1;
+      else if (failedStep.result.status === 'undefined') totals.undefined += 1;
+      else totals.failed += 1;
     }
   }
-  return { totals, failures };
+  return { totals, failures, unproven };
 }
 
 /** Build a tag -> manual context index from the automation coverage and manual artifacts. */
