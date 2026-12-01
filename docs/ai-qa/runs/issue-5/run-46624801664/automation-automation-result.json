@@ -1,0 +1,159 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 5,
+    "runId": "46624801664",
+    "commitSha": "848f9da9a5836423fd7507c5b9ccc0c79622acbb",
+    "targetModule": "Customers",
+    "environment": "QA"
+  },
+  "decision": "NEW_AUTOMATION",
+  "coverage": [
+    {
+      "testCaseId": "MTC-CUSTOMERS-001",
+      "requirementIds": [
+        "REQ-CUSTOMERS-001"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Navigate to Customers from the sidebar",
+      "tags": [
+        "@Customers",
+        "@CUST-001"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "openFromSidebar",
+        "expectUsersPageControlsVisible"
+      ],
+      "rationale": "No Customers automation existed. Login and dashboard steps are reused; navigation and Users page controls are new."
+    },
+    {
+      "testCaseId": "MTC-CUSTOMERS-002",
+      "requirementIds": [
+        "REQ-CUSTOMERS-002"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Customer table shows the required columns and View buttons",
+      "tags": [
+        "@Customers",
+        "@CUST-002"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "expectCustomerTableColumnsVisible",
+        "expectEveryListedCustomerHasViewButton"
+      ],
+      "rationale": "No existing scenario verifies the customer table columns or View buttons."
+    },
+    {
+      "testCaseId": "MTC-CUSTOMERS-003",
+      "requirementIds": [
+        "REQ-CUSTOMERS-003"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Search customers by synthetic customer name",
+      "tags": [
+        "@Customers",
+        "@CUST-003"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "requireSyntheticCustomerName",
+        "searchBySyntheticCustomerName",
+        "expectOnlySyntheticCustomerNameMatchesShown"
+      ],
+      "rationale": "New. The synthetic customer name is read from the environment variable QA_SYNTHETIC_CUSTOMER_NAME; no customer data is hard-coded."
+    },
+    {
+      "testCaseId": "MTC-CUSTOMERS-004",
+      "requirementIds": [
+        "REQ-CUSTOMERS-004"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Search customers by synthetic customer User ID",
+      "tags": [
+        "@Customers",
+        "@CUST-004"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "readSyntheticCustomerUserId",
+        "clearSearch",
+        "searchCustomers",
+        "expectOnlyCustomerWithUserIdShown"
+      ],
+      "rationale": "New. The User ID is read at run time from the synthetic customer's row, then searched alone; exactly one row must remain."
+    },
+    {
+      "testCaseId": "MTC-CUSTOMERS-005",
+      "requirementIds": [
+        "REQ-CUSTOMERS-005"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "View the details of a synthetic customer",
+      "tags": [
+        "@Customers",
+        "@CUST-005"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "openDetailsOfListedCustomer",
+        "expectCustomerDetailsMatch",
+        "returnToUsersList"
+      ],
+      "rationale": "New. Opens the synthetic customer via View, checks that name and User ID appear on the User Profile view, and returns to the list."
+    }
+  ],
+  "filesChanged": [
+    {
+      "path": "features/Customers.feature",
+      "action": "created",
+      "reason": "Five read-only Customers scenarios tagged @Customers and @CUST-001..005."
+    },
+    {
+      "path": "pages/CustomersPage.js",
+      "action": "created",
+      "reason": "Customers page object with all locators in the constructor."
+    },
+    {
+      "path": "step_definitions/Customers.steps.js",
+      "action": "created",
+      "reason": "Delegation-only Customers steps."
+    }
+  ],
+  "executionTags": [
+    "@CUST-001",
+    "@CUST-002",
+    "@CUST-003",
+    "@CUST-004",
+    "@CUST-005"
+  ],
+  "executionPaths": [
+    "features/Customers.feature"
+  ],
+  "duplicateFindings": [],
+  "preExistingViolations": [
+    {
+      "file": "step_definitions/AdminLogin.steps.js",
+      "line": 6,
+      "rule": "Steps must only delegate (assertions inside steps)",
+      "note": "Inline assertions and URL parsing in steps; not modified."
+    },
+    {
+      "file": "step_definitions/AdminLogin.steps.js",
+      "line": 61,
+      "rule": "No data generation or business logic in steps",
+      "note": "Random credential generation inside a step; not modified."
+    }
+  ],
+  "notes": [
+    "Browser tests were not run here (no credentials by design). Only static review was possible; npm run test:dry-run and the artifact validator could not be executed in this session because shell commands were restricted.",
+    "CustomersPage is instantiated inside the steps because support/hooks.js (not editable) does not register it on the world.",
+    "New environment variable QA_SYNTHETIC_CUSTOMER_NAME must be configured with the approved synthetic QA customer name; the issue does not name the record. CLARIFICATION REQUIRED from the issue owner."
+  ]
+}

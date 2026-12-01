@@ -1,0 +1,146 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 5,
+    "runId": "46624801664",
+    "commitSha": "848f9da9a5836423fd7507c5b9ccc0c79622acbb",
+    "targetModule": "Customers",
+    "environment": "QA"
+  },
+  "status": "CHANGES_REQUIRED",
+  "summary": "Manual stage looks sound: 5/5 PASS, each citing observations whose tools match browser-audit.jsonl, with no defects. The automation stage is not delivered. automation-result.json lists features/Customers.feature, pages/CustomersPage.js and step_definitions/Customers.steps.js as created, but none exist in the working tree and execution/final.patch is empty. The execution stage reported finalStatus PASSED, but run.log shows 0 scenarios and 0 steps, so no automation was run. Page Object, step, BDD, duplicate and assertion quality could not be assessed. Limits: shell access was denied, so the artifact validator and manifest hash comparison were not run, and nothing in this review is validator-backed.",
+  "checks": [
+    {
+      "id": "REQUIREMENT_COVERAGE",
+      "name": "Requirement coverage",
+      "result": "PASS",
+      "evidence": "REQ-CUSTOMERS-001..005 each map to MTC-CUSTOMERS-001..005 (manual-execution-results.json). Manual coverage is complete; automation coverage is a separate failure (see findings)."
+    },
+    {
+      "id": "MANUAL_EXECUTION_EVIDENCE",
+      "name": "Manual execution evidence",
+      "result": "PASS",
+      "evidence": "Spot-checked all 5 executions. Observations OBS-001..020 reference existing audit seqs with matching tools (navigate, snapshot, click, type, wait_for) in audit/browser-audit.jsonl. Actual results are consistent with the observation summaries. Minor: audit seq 20 has a call with no result, and no observation cites it."
+    },
+    {
+      "id": "TRACEABILITY",
+      "name": "Manual to automation traceability",
+      "result": "FAIL",
+      "evidence": "automation-result.json maps all 5 cases to scenarios, tags and methods, but the referenced feature, page object and steps do not exist in the repository, so the traceability points at nothing."
+    },
+    {
+      "id": "SKILL_COMPLIANCE",
+      "name": "Strict Automation Review compliance",
+      "result": "FAIL",
+      "evidence": "The code could not be reviewed because it is absent (features/Customers.feature, pages/CustomersPage.js and step_definitions/Customers.steps.js were not found; final.patch is 0 bytes)."
+    },
+    {
+      "id": "PAGE_OBJECT_QUALITY",
+      "name": "Page Object quality",
+      "result": "NOT_APPLICABLE",
+      "evidence": "pages/CustomersPage.js does not exist; nothing to verify."
+    },
+    {
+      "id": "STEP_DEFINITION_QUALITY",
+      "name": "Step definition quality",
+      "result": "NOT_APPLICABLE",
+      "evidence": "step_definitions/Customers.steps.js does not exist; nothing to verify."
+    },
+    {
+      "id": "BDD_CORRECTNESS",
+      "name": "BDD correctness",
+      "result": "NOT_APPLICABLE",
+      "evidence": "features/Customers.feature does not exist; nothing to verify."
+    },
+    {
+      "id": "DUPLICATE_TESTS",
+      "name": "Duplicate tests",
+      "result": "NOT_APPLICABLE",
+      "evidence": "No new scenarios exist in the repository."
+    },
+    {
+      "id": "ASSERTION_QUALITY",
+      "name": "Assertion quality",
+      "result": "FAIL",
+      "evidence": "The execution summary reports PASSED with exit code 0, but run.log shows 0 scenarios and 0 steps, so no assertions were executed. The PASSED status is not valid evidence."
+    },
+    {
+      "id": "SECURITY_COMPLIANCE",
+      "name": "Security compliance",
+      "result": "PASS",
+      "evidence": "No secrets or PII were seen in the reviewed artifacts. Credentials are referenced by name only. The patch is empty, so nothing is outside the allowed directories. Not verified by scanner."
+    },
+    {
+      "id": "ARTIFACT_INTEGRITY",
+      "name": "Artifact integrity",
+      "result": "FAIL",
+      "evidence": "The validator and sha256 comparison were not run because shell access was denied. The automation and execution artifacts contradict the repository state (claimed files missing, empty patch, 0-scenario PASSED run), so integrity cannot be confirmed."
+    }
+  ],
+  "findings": [
+    {
+      "severity": "BLOCKER",
+      "kind": "AUTOMATION_QUALITY",
+      "file": "ai-qa-out/automation/automation-result.json",
+      "line": 112,
+      "issue": "filesChanged declares features/Customers.feature, pages/CustomersPage.js and step_definitions/Customers.steps.js as created, but none of them exist in the working tree and ai-qa-out/execution/final.patch is empty. The automation was never delivered. The notes say the code was only statically reviewed and the dry run could not be executed.",
+      "impact": "No automated coverage exists for REQ-CUSTOMERS-001..005 and the manual-to-automation traceability is invalid.",
+      "fix": "Re-run automation generation so the three files are actually written, then re-run npm run test:dry-run and the scoped run, and regenerate final.patch."
+    },
+    {
+      "severity": "HIGH",
+      "kind": "PROCESS",
+      "file": "ai-qa-out/execution/execution-summary.json",
+      "line": 10,
+      "issue": "finalStatus is PASSED with exitCode 0, but totals are all zero, and attempt-0/run.log shows '0 scenarios, 0 steps'. The scoped path matched nothing, since features/Customers.feature does not exist. The runner also merged AdminLogin.feature into the run through the cucumber.js paths.",
+      "impact": "A vacuous green run is reported as success and could mask missing automation.",
+      "fix": "Make the execution stage fail when zero scenarios run (or when the scenario count differs from the executionTags count), and re-run once the feature exists."
+    },
+    {
+      "severity": "MEDIUM",
+      "kind": "ARTIFACT",
+      "file": "ai-qa-out/automation/automation-result.json",
+      "line": 157,
+      "issue": "The new environment variable QA_SYNTHETIC_CUSTOMER_NAME is required, but the issue does not name the approved synthetic record. requirements.json REQ-CUSTOMERS-003 assumes the QA-prefixed record is the approved one while setting clarificationRequired to false.",
+      "impact": "The search scenarios (003, 004 and 005) depend on an unconfirmed test-data assumption.",
+      "fix": "CLARIFICATION REQUIRED from the issue owner: confirm the approved synthetic customer, set clarificationRequired to true for REQ-003..005 until confirmed, and document the variable in the workflow/environment setup."
+    },
+    {
+      "severity": "LOW",
+      "kind": "ARTIFACT",
+      "file": "ai-qa-out/manual/audit/browser-audit.jsonl",
+      "line": 39,
+      "issue": "Audit seq 20 (browser_snapshot) has a call entry with no result entry, and no observation cites it. The snapshot used for MTC-CUSTOMERS-002 is seq 21.",
+      "impact": "Minor audit noise only; it does not affect the PASS conclusions.",
+      "fix": "None required. Note it for the next review."
+    }
+  ],
+  "requirementCoverage": [
+    {
+      "requirementId": "REQ-CUSTOMERS-001",
+      "covered": false,
+      "note": "Manual PASS (MTC-001, OBS-001..009). No automation exists in the repository."
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-002",
+      "covered": false,
+      "note": "Manual PASS (MTC-002, OBS-010). No automation exists in the repository."
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-003",
+      "covered": false,
+      "note": "Manual PASS (MTC-003, OBS-011..013). No automation exists; the test data is unconfirmed."
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-004",
+      "covered": false,
+      "note": "Manual PASS (MTC-004, OBS-014..017). No automation exists; the test data is unconfirmed."
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-005",
+      "covered": false,
+      "note": "Manual PASS (MTC-005, OBS-018..020). No automation exists; the test data is unconfirmed."
+    }
+  ],
+  "applicationDefectsAcknowledged": []
+}
