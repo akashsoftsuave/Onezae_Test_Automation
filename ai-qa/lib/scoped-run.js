@@ -16,10 +16,15 @@ const TAG_RE = /^@[A-Za-z0-9_-]+$/;
  */
 const TEST_ENV_DENY = /^(?:ANTHROPIC_|CLAUDE_CODE_|GH_|GITHUB_TOKEN$|ACTIONS_(?:RUNTIME|ID_TOKEN)|AI_QA_AUTH|AWS_|AZURE_|GOOGLE_)|(?:_TOKEN|_API_KEY|_SECRET)$/i;
 
+// Credential-looking names beyond the list above (passwords, passphrases, cookies, connection strings). The QA variables the framework needs
+// (QA_ADMIN_PASSWORD ...) are approved by name and are the ONLY credentials generated test code ever receives.
+const SECRET_LIKE = /(?:_PASSWORD|_PASSWD|_PASSPHRASE|_CREDENTIALS?|_PRIVATE_KEY|_COOKIE|_DSN|_CONNECTION_STRING)$|^(?:DATABASE_URL|REDIS_URL|MONGO(?:DB)?_URI)$/i;
+const APPROVED_QA = /^QA_(?:ADMIN|RIDER|DRIVER|SYNTHETIC)_/;
+
 function buildTestEnv(env) {
   const out = {};
   for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined && !TEST_ENV_DENY.test(key)) out[key] = value;
+    if (value !== undefined && !TEST_ENV_DENY.test(key) && (APPROVED_QA.test(key) || !SECRET_LIKE.test(key))) out[key] = value;
   }
   return out;
 }

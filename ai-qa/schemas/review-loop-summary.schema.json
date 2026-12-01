@@ -1,0 +1,84 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/review-loop-summary.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "review-loop-summary.json",
+  "description": "Every review and correction attempt of the review-driven correction loop, written by the trusted orchestrator.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "generatedAt", "maxAttempts", "attemptsUsed", "initialReview", "attempts", "finalVerdict", "finalOutcome", "stopReason", "spentUsd", "budgetUsd", "finalPatchSha256"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "generatedAt": { "$ref": "common.schema.json#/$defs/isoTime" },
+    "maxAttempts": { "type": "integer", "minimum": 0 },
+    "attemptsUsed": { "type": "integer", "minimum": 0 },
+    "initialReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "findings"],
+      "properties": { "verdict": { "type": "string", "maxLength": 30 }, "findings": { "$ref": "#/$defs/findings" } }
+    },
+    "attempts": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["attempt", "outcome", "originalFindings", "correctedFiles", "remainingFindings", "reviewVerdict"],
+        "properties": {
+          "attempt": { "type": "integer", "minimum": 1 },
+          "outcome": { "enum": ["APPROVED", "CHANGES_REQUIRED", "BLOCKED", "CORRECTION_FAILED", "CORRECTION_REJECTED", "NO_CHANGE", "EXECUTION_FAILED", "INTEGRITY_FAILED", "REVIEW_FAILED", "NOT_RETRYABLE", "COST_BUDGET_EXHAUSTED"] },
+          "originalFindings": { "$ref": "#/$defs/findings" },
+          "eligibleFindingIds": { "type": "array", "items": { "type": "string", "maxLength": 20 } },
+          "correctedFiles": { "type": "array", "maxItems": 60, "items": { "type": "string", "maxLength": 200 } },
+          "correctionFingerprintSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+          "patchSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+          "execution": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "finalStatus": { "type": "string", "maxLength": 20 },
+              "scenarios": { "type": "integer", "minimum": 0 },
+              "passed": { "type": "integer", "minimum": 0 },
+              "failed": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "integrity": { "enum": ["PASS", "FAIL", "NOT_RUN"] },
+          "remainingFindings": { "$ref": "#/$defs/findings" },
+          "reviewVerdict": { "type": "string", "maxLength": 30 },
+          "costUsd": { "type": "number", "minimum": 0 },
+          "notes": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 400 } }
+        }
+      }
+    },
+    "finalVerdict": { "enum": ["APPROVED", "CHANGES_REQUIRED", "BLOCKED", "NOT_REVIEWED"] },
+    "finalOutcome": { "enum": ["APPROVED", "UNRESOLVED", "STOPPED", "INTEGRITY_FAILED"] },
+    "stopReason": { "type": "string", "maxLength": 300 },
+    "spentUsd": { "type": "number", "minimum": 0 },
+    "budgetUsd": { "type": "number", "minimum": 0 },
+    "finalPatchSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "executedPatchSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "reviewedPatchSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "unresolvedFindings": { "$ref": "#/$defs/findings" }
+  },
+  "$defs": {
+    "findings": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "severity", "kind", "file", "issue", "disposition"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 20 },
+          "severity": { "enum": ["BLOCKER", "HIGH", "MEDIUM", "LOW"] },
+          "kind": { "enum": ["AUTOMATION_QUALITY", "APPLICATION_DEFECT", "PROCESS", "SECURITY", "ARTIFACT"] },
+          "file": { "type": "string", "maxLength": 200 },
+          "line": { "type": "integer", "minimum": 1 },
+          "issue": { "type": "string", "maxLength": 600 },
+          "preExisting": { "type": "boolean" },
+          "disposition": { "enum": ["FIXABLE", "APPLICATION_DEFECT", "SECURITY", "NOT_AUTOMATION_FIXABLE", "PRE_EXISTING"] }
+        }
+      }
+    }
+  }
+}

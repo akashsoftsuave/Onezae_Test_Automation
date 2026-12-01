@@ -44,11 +44,15 @@ function resolveAuth(env = process.env) {
   }
 }
 
+const SECRET_LIKE_NAME = /(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE_?KEY|COOKIE|AUTH)/i;
+
 /** The Claude child never receives QA credentials, the GitHub token or any unrelated secret. */
 function buildChildEnv(env, auth, extra = {}) {
   const out = {};
   for (const key of BASE_ENV_KEYS) if (env[key] !== undefined) out[key] = env[key];
-  for (const [key, value] of Object.entries(env)) if (key.startsWith('AI_QA_') && key !== 'AI_QA_AUTH_METHOD' && value !== undefined) out[key] = value;
+  // Configuration only. A name that looks like a credential is never forwarded, whatever its prefix (defence in depth: the prefix is a
+  // convention, not a guarantee that nobody ever names a secret AI_QA_<something>).
+  for (const [key, value] of Object.entries(env)) if (key.startsWith('AI_QA_') && key !== 'AI_QA_AUTH_METHOD' && !SECRET_LIKE_NAME.test(key) && value !== undefined) out[key] = value;
   Object.assign(out, auth.forward || {}, extra, {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
@@ -61,6 +65,14 @@ const ALWAYS_DENIED = [
   'WebFetch', 'WebSearch', 'Task', 'Agent',
   'Bash(curl:*)', 'Bash(wget:*)', 'Bash(git push:*)', 'Bash(git commit:*)', 'Bash(git checkout:*)', 'Bash(git reset:*)', 'Bash(gh:*)', 'Bash(rm:*)', 'Bash(env:*)', 'Bash(printenv:*)',
   'Read(./.env)', 'Read(./.env.*)', 'Read(**/.auth/**)', 'Read(**/storage-state*)',
+  // Raw output of a scoped execution (it runs with the QA credentials): never needed by an agent, sanitised copies live in ai-qa-out/.
+  'Read(./reports/**)', 'Read(./screenshots/**)', 'Read(./videos/**)', 'Read(./test-results/**)',
+  // Other processes' environments and system files (`//` is the documented absolute-path form). A bare `Read` allow rule pre-approves reads
+  // outside the working directory, and read-only commands (cat, ls, git diff) need no allow rule at all, so these denials AND
+  // `permissions.blockReadsOutsideWorkingDirectories` (ai-qa/claude/settings.*.json) AND starting credential-holding orchestrators
+  // without credentials in their environment (lib/secret-handover.js) are layered: no single one is relied upon.
+  'Read(//proc/**)', 'Read(//sys/**)', 'Read(//etc/**)', 'Read(//run/**)',
+  'Bash(*--no-index*)', 'Bash(*/proc/*)', 'Bash(*environ*)',
   'Edit(./.github/**)', 'Write(./.github/**)', 'Edit(./.claude/**)', 'Write(./.claude/**)', 'Edit(./CLAUDE.md)', 'Write(./CLAUDE.md)',
   'Edit(./package.json)', 'Write(./package.json)', 'Edit(./package-lock.json)', 'Write(./package-lock.json)',
   'Edit(./ai-qa/**)', 'Write(./ai-qa/**)', 'Edit(./support/**)', 'Write(./support/**)', 'Edit(./cucumber.js)', 'Write(./cucumber.js)'
@@ -73,7 +85,10 @@ const BROWSER_TOOLS = {
 const PROBE_TOOLS = ['browser_navigate', 'browser_snapshot', 'browser_click'];
 
 const VALIDATE_CMD = 'Bash(node ai-qa/scripts/validate-artifacts.js:*)';
-const GIT_READ = ['Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git log:*)'];
+// `git diff` is allowed only in EXACT forms. A prefix rule (`git diff:*`) would also allow `git diff --no-index -a <file> <file>`, which
+// prints ANY readable file (for example the environment of the parent process, /proc/<pid>/environ, where the QA credentials live in a job
+// that runs the scoped execution), and `--output=<path>`, which writes anywhere. status/log only ever read the repository.
+const GIT_READ = ['Bash(git diff)', 'Bash(git diff --stat)', 'Bash(git diff --name-only)', 'Bash(git diff HEAD)', 'Bash(git status:*)', 'Bash(git log:*)'];
 const AUTOMATION_WRITE = ['features', 'pages', 'step_definitions', 'utils'].flatMap((d) => [`Edit(./${d}/**)`, `Write(./${d}/**)`]);
 
 function stagePolicy(stage, { toolPrefix = '', browserMode, outRoot = 'ai-qa-out' } = {}) {

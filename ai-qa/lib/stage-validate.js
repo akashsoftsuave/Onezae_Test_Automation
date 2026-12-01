@@ -157,7 +157,7 @@ function validateAutomationStage({ dir, manualDir, runContext, repoRoot = REPO_R
 }
 
 /** Validates the review stage output. */
-function validateReviewStage({ dir, manualDir, runContext, secretValues = [] }) {
+function validateReviewStage({ dir, manualDir, runContext, secretValues = [], integrity = null }) {
   const errors = [];
   const warnings = [];
   const review = loadValidated(dir, 'review-result.json', errors);
@@ -179,6 +179,13 @@ function validateReviewStage({ dir, manualDir, runContext, secretValues = [] }) 
     const blocking = review.findings.filter((f) => ['BLOCKER', 'HIGH'].includes(f.severity) && !f.preExisting && f.kind !== 'APPLICATION_DEFECT');
     if (review.status === 'APPROVED' && (blocking.length > 0 || review.checks.some((c) => c.result === 'FAIL'))) {
       errors.push('review-result: APPROVED is inconsistent with failing checks or new BLOCKER/HIGH findings');
+    }
+    // The ARTIFACT_INTEGRITY check is a fact established by the trusted pipeline (integrity-verification.json): the reviewer
+    // cannot run the validators, so its entry must equal the trusted result, whatever the reviewer believes.
+    if (integrity) {
+      const entry = review.checks.find((c) => c.id === 'ARTIFACT_INTEGRITY');
+      if (entry && entry.result !== integrity.overall) errors.push(`review-result: ARTIFACT_INTEGRITY is ${entry.result} but the trusted integrity verification is ${integrity.overall}`);
+      if (integrity.overall !== 'PASS' && review.status === 'APPROVED') errors.push('review-result: APPROVED although the trusted integrity verification failed');
     }
     if (review.status === 'CHANGES_REQUIRED') {
       const reasons = review.findings.filter((f) => f.kind !== 'APPLICATION_DEFECT' && !f.preExisting);

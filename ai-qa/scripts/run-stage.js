@@ -26,41 +26,16 @@ const { redactText } = require('../lib/sanitize');
 const { runGateWithCorrections } = require('../lib/artifact-gate');
 const { collectPatch, verifyPatch } = require('../lib/patch-tools');
 const { stampMeta } = require('../lib/stamp');
+const { writeHandoff } = require('../lib/handoff');
+const { receiveSecrets } = require('../lib/secret-handover');
+const { verifyIntegrity } = require('../lib/integrity');
+const { executeReviewStage } = require('../lib/review-stage');
 const { parseArgs, readJson, writeJson, ensureDir, listFiles, REPO_ROOT } = require('../lib/util');
 
 const PROMPT_DIR = path.join(REPO_ROOT, 'ai-qa', 'prompts');
 
 function loadPrompt(name) {
   return fs.readFileSync(path.join(PROMPT_DIR, `${name}.md`), 'utf8');
-}
-
-/** The pipeline, not the model, writes agent-handoff.json from the validated structured answer. */
-function writeHandoff({ result, dir, runContext, fromAgent, toAgent, defaults }) {
-  const structured = result.structured && typeof result.structured === 'object' ? result.structured : null;
-  const handoff = {
-    meta: runContext.meta,
-    fromAgent,
-    toAgent,
-    status: structured?.status || 'BLOCKED',
-    summary: structured?.summary || result.reason || 'The agent did not return a structured summary.',
-    outputs: structured?.outputs?.length ? structured.outputs : defaults.outputs,
-    openQuestions: structured?.openQuestions || [],
-    blockers: structured?.blockers || (result.status === 'OK' ? [] : [result.reason || result.status]),
-    ...(structured?.nextStepInstructions ? { nextStepInstructions: structured.nextStepInstructions } : {})
-  };
-  if (result.status !== 'OK' && handoff.status !== 'BLOCKED') handoff.status = 'BLOCKED';
-  const verdict = validate('agent-handoff', handoff);
-  if (!verdict.valid) {
-    // Never persist an invalid handoff; degrade to a minimal, valid BLOCKED one.
-    handoff.status = 'BLOCKED';
-    handoff.summary = 'The agent handoff failed schema validation.';
-    handoff.outputs = defaults.outputs;
-    handoff.openQuestions = [];
-    handoff.blockers = verdict.errors.slice(0, 5);
-    delete handoff.nextStepInstructions;
-  }
-  writeJson(path.join(dir, 'agent-handoff.json'), handoff);
-  return handoff;
 }
 
 function finalizeManual(dir, secretValues) {
@@ -118,7 +93,8 @@ async function gateManualStage({ dir, runContext, outRoot, result, handoff, secr
 }
 
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
+  receiveSecrets(); // the workflow hands the QA credentials over stdin, not through this process's environment (lib/secret-handover.js)
+  const args = parseArgs(process.argv.slice(2), { booleans: ['secrets-stdin'] });
   const stage = args.stage;
   if (!['manual', 'automation', 'review'].includes(stage)) throw new Error('--stage must be manual, automation or review');
   const runContext = loadRunContext();
@@ -180,10 +156,14 @@ async function main() {
       const handoff = writeHandoff({ result, dir, runContext, fromAgent: 'automation-generation-agent', toAgent: 'review-agent', defaults: { outputs: ['automation-result.json'] } });
       console.log(`automation stage: ${result.status}; patch files: ${patchInfo.files.length}; handoff ${handoff.status}`);
     } else {
-      result = await runClaude({ stage, prompt: loadPrompt('review'), outDir: dir, schema: handoffOutputSchema(), browserMode: 'none', secretValues });
-      stampMeta(dir, runContext.meta);
-      const handoff = writeHandoff({ result, dir, runContext, fromAgent: 'review-agent', toAgent: 'publisher', defaults: { outputs: ['review-result.json'] } });
-      console.log(`review stage: ${result.status}; handoff ${handoff.status}`);
+      // Deterministic integrity verification by the TRUSTED pipeline BEFORE the (read-only, shell-less) reviewer starts. A failure
+      // blocks the stage: unverified artifacts are never reviewed, and nothing downstream can publish them.
+      const integrity = verifyIntegrity({ outRoot, runContext, stage: 'review', secretValues });
+      console.log(`integrity verification: ${integrity.overall} (${integrity.checks.filter((c) => c.result === 'PASS').length}/${integrity.checks.length} checks)`);
+      for (const check of integrity.checks.filter((c) => c.result === 'FAIL')) console.log(`  - ${check.id}: ${check.detail || 'failed'}`);
+      ({ result } = await executeReviewStage({ runContext, outRoot, secretValues, integrity }));
+      console.log(`review stage: ${result.status}`);
+      if (integrity.overall !== 'PASS') annotate('error', 'Artifact integrity verification FAILED: the independent review was blocked and no pull request can be created.');
     }
   } finally {
     if (secretsFile) fs.rmSync(path.dirname(secretsFile), { recursive: true, force: true });

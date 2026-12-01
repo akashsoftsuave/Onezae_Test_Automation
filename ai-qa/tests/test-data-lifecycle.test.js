@@ -347,8 +347,8 @@ test('classification: blocked records/operations are BLOCKED, touching an existi
 });
 
 test('wiring: the pipeline sets the data operations from the issue context; callers cannot widen them; no new GitHub secrets are required', () => {
-  const script = fs.readFileSync(path.join(REPO_ROOT, 'ai-qa', 'scripts', 'run-scoped-tests.js'), 'utf8');
-  assert.match(script, /\.\.\.process\.env, AI_QA_DATA_OPERATIONS: runContext\.authorizedOperations\.join\(','\)/);
+  const script = fs.readFileSync(path.join(REPO_ROOT, 'ai-qa', 'lib', 'scoped-execution.js'), 'utf8');
+  assert.match(script, /\.\.\.baseEnv, AI_QA_DATA_OPERATIONS: runContext\.authorizedOperations\.join\(','\)/);
   const env = buildTestEnv({ AI_QA_DATA_OPERATIONS: 'read,create', AI_QA_AUTH_METHOD: 'api_key', ANTHROPIC_API_KEY: 'k', PATH: '/bin' });
   assert.equal(env.AI_QA_DATA_OPERATIONS, 'read,create', 'reaches Cucumber (it is not a credential)');
   assert.equal(env.AI_QA_AUTH_METHOD, undefined);

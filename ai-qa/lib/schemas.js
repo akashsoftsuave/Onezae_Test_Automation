@@ -21,6 +21,8 @@ const ARTIFACT_SCHEMAS = {
   'automation-result.json': 'automation-result',
   'execution-summary.json': 'execution-summary',
   'review-result.json': 'review-result',
+  'integrity-verification.json': 'integrity-verification',
+  'review-loop-summary.json': 'review-loop-summary',
   'preflight-report.json': 'preflight-report'
 };
 

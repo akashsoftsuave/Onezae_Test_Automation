@@ -19,6 +19,7 @@ const { planPublish, executePublish, upsertComment } = require('../lib/publish')
 const { decidePublishing, sanitizeDecision } = require('../lib/publish-decision');
 const { renderComment } = require('../lib/comment');
 const { redactText } = require('../lib/sanitize');
+const { appendStepSummary, annotate } = require('../lib/status');
 const { parseArgs, readJson, REPO_ROOT } = require('../lib/util');
 
 function main() {
@@ -40,6 +41,11 @@ function main() {
   const blockers = [];
   const reviewFile = path.join(outRoot, 'review', 'review-result.json');
   const review = fs.existsSync(reviewFile) ? readJson(reviewFile) : null;
+  const loopFile = path.join(outRoot, 'review-loop', 'review-loop-summary.json');
+  const loop = fs.existsSync(loopFile) ? readJson(loopFile) : null;
+  const loopLines = loop && Array.isArray(loop.attempts)
+    ? [`Review-driven correction: ${redactText(String(loop.finalOutcome)).slice(0, 30)} after ${Number(loop.attemptsUsed) || 0} attempt(s); the first review requested changes, the corrected code was re-executed and independently re-reviewed.`]
+    : [];
 
   if (decision.createPr && !args['no-pr']) {
     try {
@@ -52,6 +58,7 @@ function main() {
           `AI-generated automation for #${args.issue} (workflow run ${args['run-id']}).`, '',
           `Files: ${plan.patch.files.map((f) => `\`${f}\``).join(', ')}`, '',
           reviewLine, '',
+          ...loopLines, '',
           'QA reports, execution results and the review are in the workflow run artifacts (linked from the issue comment); they are not committed.', '',
           '**Human review is required.** Nothing was merged and the issue was not closed. Review the automation changes against `.github/copilot-instructions.md` before merging.', '',
           `Closes nothing. Related: #${args.issue}`, '',
@@ -76,9 +83,22 @@ function main() {
 
   const body = renderComment({
     issueNumber: Number(args.issue), runId: args['run-id'], repository: args.repository, serverUrl: process.env.GITHUB_SERVER_URL || 'https://github.com',
-    needs, outRoot, decision, prUrl: outcome.prUrl || undefined, branch: outcome.branch || undefined, extraBlockers: blockers,
+    needs, outRoot, decision, prUrl: outcome.prUrl || undefined, branch: outcome.branch || undefined, baseBranch: outcome.prUrl ? args.base : undefined, extraBlockers: blockers,
     stopAfter: stopAfter || undefined
   });
+  // Job completion is not delivery: the job summary says plainly whether the automation was delivered.
+  const delivered = Boolean(outcome.prUrl);
+  const reason = record.primaryReason ? record.primaryReason.code : 'UNKNOWN';
+  let headline = `**NOT DELIVERED** — \`${reason}\`. All workflow jobs may be green; that only means they completed, not that automation was delivered.`;
+  if (delivered) headline = `**DELIVERED** — draft pull request ${outcome.prUrl} targeting \`${args.base}\`.`;
+  else if (record.prStatus === 'NOT_REQUIRED') headline = '**NOT DELIVERED (not required)** — existing automation already covers the requirements.';
+  appendStepSummary([
+    '### Automation delivery',
+    '',
+    headline,
+    ...(loop && Array.isArray(loop.attempts) ? ['', `Review-driven correction: **${loop.finalOutcome}** after ${loop.attemptsUsed}/${loop.maxAttempts} attempt(s); final review verdict **${loop.finalVerdict}**.`] : [])
+  ]);
+  if (!delivered && record.prStatus !== 'NOT_REQUIRED') annotate('warning', `Automation was NOT delivered (${reason}); jobs completing is not delivery.`);
   const commentFile = path.join(tmp, 'comment.md');
   fs.writeFileSync(commentFile, body, 'utf8');
   if (dryRun) {

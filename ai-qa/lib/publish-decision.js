@@ -5,6 +5,7 @@ const path = require('node:path');
 const { verifyPatch, meaningfulAutomationFiles } = require('./patch-tools');
 const { verifyManifest } = require('./manifest');
 const { readJson } = require('./util');
+const crypto = require('node:crypto');
 const { redactText } = require('./sanitize');
 
 /**
@@ -52,15 +53,18 @@ const MESSAGES = Object.freeze({
   ISSUE_NOT_ACCEPTED: 'The issue was not accepted for testing.',
   PATCH_REJECTED: 'The final patch failed the patch security gate.',
   PATCH_INCONSISTENT: 'The patch does not match the automation result.',
+  PATCH_IDENTITY_MISMATCH: 'The executed, reviewed and exported patches are not the same code (sha256 mismatch or missing identity record).',
+  REVIEW_CORRECTION_EXHAUSTED: 'The review-driven correction loop ended with unresolved review findings.',
+  REVIEW_CORRECTION_FAILED: 'The review-driven correction loop did not complete or its summary is missing or invalid.',
   NO_MEANINGFUL_AUTOMATION_CHANGE: 'The patch changes no automation source (feature, page object, step definition or utility code with real content), so there is nothing to review as a pull request.',
   INTEGRITY_FAILED: 'Artifact integrity or run identity could not be verified.',
   ELIGIBILITY_UNDETERMINED: 'Publishing eligibility could not be established, so nothing was published (fail closed).'
 });
 
-const USAGE_LIMIT = /usage limit|rate.?limit|quota|credit balance|too many requests|\b429\b|overloaded|budget|max[ _-]?turns/i;
-const AUTH_FAILURE = /authenticat|invalid (x-)?api[ _-]?key|unauthori[sz]ed|\b401\b|\b403\b|oauth|not logged in|credentials? (are|is) not configured|PENDING_CONFIGURATION/i;
+const { USAGE_LIMIT, AUTH_FAILURE } = require('./claude-failure');
 
 const message = (code) => MESSAGES[code] || code;
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 /** Reads a JSON file: null when absent, `{ __invalid: true }` when unreadable. Never throws. */
 function load(...parts) {
@@ -193,6 +197,26 @@ function evaluate({ needs, outRoot, issueNumber, runId, writablePaths, stopAfter
     ? execSummary.attempts.flatMap((a) => (Array.isArray(a.failures) ? a.failures : [])).filter((f) => f && f.classification === 'APPLICATION_DEFECT').length
     : 0;
 
+  // ---- 6b. review-driven correction loop (only when the first review asked for changes) -----------------------------------
+  const finalPatchSha = patchEmpty ? sha256('') : sha256(patchBody);
+  const trusted = load(outRoot, 'review', 'integrity-verification.json');
+  const identityRecord = load(outRoot, 'execution', 'patch-identity.json');
+  const loopRan = result('review-correction') !== 'skipped';
+  const loopSummary = load(outRoot, 'review-loop', 'review-loop-summary.json');
+  const loopShape = usable(loopSummary) && typeof loopSummary.finalOutcome === 'string' && Array.isArray(loopSummary.attempts);
+  if (!loopRan) {
+    gate('correction', 'Review-driven correction loop', 'NOT_APPLICABLE', null, 'the first review did not need a correction');
+  } else if (result('review-correction') !== 'success' || !loopShape) {
+    gate('correction', 'Review-driven correction loop', 'FAIL', 'REVIEW_CORRECTION_FAILED', `job ${result('review-correction')}`);
+  } else if (loopSummary.finalOutcome !== 'APPROVED' || loopSummary.finalVerdict !== 'APPROVED') {
+    gate('correction', 'Review-driven correction loop', 'FAIL', 'REVIEW_CORRECTION_EXHAUSTED', `outcome ${String(loopSummary.finalOutcome).slice(0, 30)} after ${Number(loopSummary.attemptsUsed) || 0} of ${Number(loopSummary.maxAttempts) || 0} attempt(s); ${Array.isArray(loopSummary.unresolvedFindings) ? loopSummary.unresolvedFindings.length : 0} unresolved finding(s)`);
+  } else if (loopSummary.finalPatchSha256 !== finalPatchSha || loopSummary.executedPatchSha256 !== finalPatchSha || loopSummary.reviewedPatchSha256 !== finalPatchSha) {
+    gate('correction', 'Review-driven correction loop', 'FAIL', 'PATCH_IDENTITY_MISMATCH', 'the loop summary does not refer to the final patch');
+  } else {
+    gate('correction', 'Review-driven correction loop', 'PASS', null, `approved after ${loopSummary.attemptsUsed} correction attempt(s)`);
+  }
+  if (loopRan && loopShape && !sameRun(loopSummary.meta)) integrityProblem = integrityProblem || 'review-loop summary belongs to a different run';
+
   // ---- 7. independent review ----------------------------------------------------------------------------------------------
   const review = load(outRoot, 'review', 'review-result.json');
   const reviewRan = result('review-agent') === 'success' && usable(review) && typeof review.status === 'string';
@@ -208,12 +232,32 @@ function evaluate({ needs, outRoot, issueNumber, runId, writablePaths, stopAfter
   if (patchEmpty && noChangesDecision) gate('patch', 'Automation code change (patch security gate)', 'NOT_APPLICABLE', null, 'no code change is needed');
   else if (patchEmpty) gate('patch', 'Automation code change (patch security gate)', 'FAIL', null, patchDetail);
   else gate('patch', 'Automation code change (patch security gate)', patchOk ? 'PASS' : 'FAIL', /declared|not declared/.test(patchDetail) ? 'PATCH_INCONSISTENT' : /^no automation source/.test(patchDetail) ? 'NO_MEANINGFUL_AUTOMATION_CHANGE' : 'PATCH_REJECTED', patchDetail);
+  // The deterministic integrity verification of the trusted pipeline (never an agent) must exist, belong to this run and PASS for a review that ran.
+  if (reviewRan) {
+    if (!usable(trusted)) integrityProblem = integrityProblem || 'the trusted integrity verification is missing';
+    else if (!sameRun(trusted.meta)) integrityProblem = integrityProblem || 'the trusted integrity verification belongs to a different run';
+    else if (trusted.overall !== 'PASS') integrityProblem = integrityProblem || `the trusted integrity verification FAILED (${(trusted.checks || []).filter((c) => c.result === 'FAIL').map((c) => c.id).slice(0, 4).join(', ')})`;
+  } else if (usable(trusted) && trusted.overall === 'FAIL') {
+    integrityProblem = integrityProblem || 'the trusted integrity verification FAILED, so the review was blocked';
+  }
   gate('integrity', 'Artifact integrity and run identity verified', integrityProblem ? 'FAIL' : manualOk ? 'PASS' : 'NOT_RUN', 'INTEGRITY_FAILED', integrityProblem);
+
+  // The executed code, the reviewed code and the code about to be published must be ONE patch.
+  let identityDetail = '';
+  const reviewedSha = usable(trusted) && trusted.identity ? trusted.identity.finalPatchSha256 : null;
+  const executedSha = usable(identityRecord) ? identityRecord.finalPatchSha256 : null;
+  if (!executedSha) identityDetail = 'no patch identity record for the executed code';
+  else if (executedSha !== finalPatchSha) identityDetail = 'the executed patch differs from the final patch';
+  else if (!reviewedSha) identityDetail = 'no reviewed-patch identity (trusted integrity verification)';
+  else if (reviewedSha !== finalPatchSha) identityDetail = 'the reviewed patch differs from the final patch';
+  if (patchEmpty && noChangesDecision) gate('identity', 'Executed, reviewed and published patch are identical', 'NOT_APPLICABLE', null, 'no code change is needed');
+  else if (!generated) gate('identity', 'Executed, reviewed and published patch are identical', 'NOT_RUN');
+  else gate('identity', 'Executed, reviewed and published patch are identical', identityDetail ? 'FAIL' : 'PASS', 'PATCH_IDENTITY_MISMATCH', identityDetail);
 
   // ---- decision -----------------------------------------------------------------------------------------------------------
   const passed = (ids) => ids.every((id) => gates.find((g) => g.id === id).result === 'PASS');
   const coverageGates = ['issue', 'scope', 'manual', 'automation', 'execution', 'review', 'integrity'];
-  const allPass = passed([...coverageGates, 'patch']);
+  const allPass = passed([...coverageGates, 'patch', 'identity']) && ['PASS', 'NOT_APPLICABLE'].includes(gates.find((g) => g.id === 'correction').result);
   let prStatus;
   let primary;
   if (generated && auto.decision === 'BLOCKED') {
@@ -250,7 +294,7 @@ function evaluate({ needs, outRoot, issueNumber, runId, writablePaths, stopAfter
     primaryReason: finalReasons[0],
     reasons: finalReasons.slice(0, 12),
     gates,
-    patch: !patchEmpty ? { files: files.slice(0, 50), bytes: Buffer.byteLength(patchBody) } : null
+    patch: !patchEmpty ? { files: files.slice(0, 50), bytes: Buffer.byteLength(patchBody), sha256: finalPatchSha } : null
   };
 }
 
@@ -278,7 +322,7 @@ function sanitizeDecision(raw) {
     primaryReason: reasons[0] || { code: 'ELIGIBILITY_UNDETERMINED', message: message('ELIGIBILITY_UNDETERMINED') },
     reasons,
     gates: list(raw.gates, 20).map((g) => ({ id: clean(g && g.id, 40), label: clean(g && g.label, 120), result: ['PASS', 'FAIL', 'NOT_RUN', 'NOT_APPLICABLE'].includes(g && g.result) ? g.result : 'FAIL', detail: clean(g && g.detail, 300) })),
-    patch: raw.patch && typeof raw.patch === 'object' ? { files: list(raw.patch.files, 50).map((f) => clean(f, 160)), bytes: Number(raw.patch.bytes) || 0 } : null
+    patch: raw.patch && typeof raw.patch === 'object' ? { files: list(raw.patch.files, 50).map((f) => clean(f, 160)), bytes: Number(raw.patch.bytes) || 0, ...(/^[0-9a-f]{64}$/.test(String(raw.patch.sha256 || '')) ? { sha256: raw.patch.sha256 } : {}) } : null
   };
 }
 

@@ -54,6 +54,11 @@ function planPublish({ decision, issueNumber, runId, outRoot, writablePaths }) {
     plan.reasons.push(`patch rejected: ${verdict.problems.join('; ')}`);
     return plan;
   }
+  // The patch that is published must be byte-for-byte the patch the decision evaluated (executed, reviewed and approved).
+  if (decision.patch && decision.patch.sha256 && require('node:crypto').createHash('sha256').update(fs.readFileSync(patchFile, 'utf8')).digest('hex') !== decision.patch.sha256) {
+    plan.reasons.push('the final patch changed after the eligibility decision (sha256 mismatch)');
+    return plan;
+  }
   if (meaningfulAutomationFiles(fs.readFileSync(patchFile, 'utf8')).length === 0) {
     plan.reasons.push('the patch changes no automation source with real content (a pull request is only for meaningful automation changes)');
     return plan;

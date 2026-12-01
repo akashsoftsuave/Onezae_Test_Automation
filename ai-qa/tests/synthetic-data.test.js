@@ -357,10 +357,14 @@ test('workflow: the synthetic secrets reach only the scoped-execution run step a
       }
     }
   }
+  // The scoped execution (job 8) and the review-correction loop (job 9b, which re-executes the corrected scenarios): the only two steps
+  // that run generated code, plus their sanitise steps. No agent step ever holds them.
   assert.deepEqual(holders.sort(), [
     'automation-execution / Run the scoped scenarios', 'automation-execution / Run the scoped scenarios',
-    'automation-execution / Sanitise before upload (redact secrets/PII, drop forbidden files)', 'automation-execution / Sanitise before upload (redact secrets/PII, drop forbidden files)'
-  ]);
+    'automation-execution / Sanitise before upload (redact secrets/PII, drop forbidden files)', 'automation-execution / Sanitise before upload (redact secrets/PII, drop forbidden files)',
+    'review-correction / Run the review-driven correction loop', 'review-correction / Run the review-driven correction loop',
+    'review-correction / Sanitise before upload (redact secrets/PII, drop forbidden files)', 'review-correction / Sanitise before upload (redact secrets/PII, drop forbidden files)'
+  ].sort());
 });
 
 // ------------------------------------------------------------------ 10/11/12: real Cucumber run through the real hooks

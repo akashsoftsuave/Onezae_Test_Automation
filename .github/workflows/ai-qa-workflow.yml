@@ -411,7 +411,16 @@ jobs:
           QA_RIDER_PHONE: ${{ secrets.QA_RIDER_PHONE }}
           QA_DRIVER_PHONE: ${{ secrets.QA_DRIVER_PHONE }}
           BROWSER_MODE: ${{ needs.browser-connectivity.outputs.mode }}
-        run: node ai-qa/scripts/run-stage.js --stage manual --browser-mode "$BROWSER_MODE"
+        # The manual stage hosts the browsing agent as a child: it starts WITHOUT the QA credentials (stdin hand-over, ai-qa/lib/secret-handover.js).
+        # Only the browser MCP server ever receives them, through the 0600 secrets file run-stage.js writes.
+        run: |
+          exec env -u QA_ADMIN_EMAIL -u QA_ADMIN_PASSWORD -u QA_RIDER_PHONE -u QA_DRIVER_PHONE \
+            node ai-qa/scripts/run-stage.js --stage manual --browser-mode "$BROWSER_MODE" --secrets-stdin <<EOF
+          QA_ADMIN_EMAIL=$(printf '%s' "$QA_ADMIN_EMAIL" | base64 -w0)
+          QA_ADMIN_PASSWORD=$(printf '%s' "$QA_ADMIN_PASSWORD" | base64 -w0)
+          QA_RIDER_PHONE=$(printf '%s' "$QA_RIDER_PHONE" | base64 -w0)
+          QA_DRIVER_PHONE=$(printf '%s' "$QA_DRIVER_PHONE" | base64 -w0)
+          EOF
       - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
         if: always()
         env:
@@ -677,7 +686,16 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'oauth_token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_AUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && secrets.ANTHROPIC_AUTH_TOKEN || '' }}
           ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
-        run: node ai-qa/scripts/run-scoped-tests.js
+        # The orchestrator hosts Claude correction sessions, which run as its children: a process environment (/proc/<pid>/environ) is readable by
+        # every process of the same user, so it is started WITHOUT the QA credentials and receives them over stdin (ai-qa/lib/secret-handover.js).
+        run: |
+          exec env -u QA_ADMIN_EMAIL -u QA_ADMIN_PASSWORD -u QA_SYNTHETIC_CUSTOMER_NAME -u QA_SYNTHETIC_CUSTOMER_ID \
+            node ai-qa/scripts/run-scoped-tests.js --secrets-stdin <<EOF
+          QA_ADMIN_EMAIL=$(printf '%s' "$QA_ADMIN_EMAIL" | base64 -w0)
+          QA_ADMIN_PASSWORD=$(printf '%s' "$QA_ADMIN_PASSWORD" | base64 -w0)
+          QA_SYNTHETIC_CUSTOMER_NAME=$(printf '%s' "$QA_SYNTHETIC_CUSTOMER_NAME" | base64 -w0)
+          QA_SYNTHETIC_CUSTOMER_ID=$(printf '%s' "$QA_SYNTHETIC_CUSTOMER_ID" | base64 -w0)
+          EOF
       - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
         if: always()
         env:
@@ -711,6 +729,10 @@ jobs:
     environment: ai-qa
     permissions:
       contents: read
+    outputs:
+      # The VALIDATED verdict of the first review and whether a review-driven correction can help (job 9b runs only when it can).
+      status: ${{ steps.outcome.outputs.status }}
+      correctable: ${{ steps.outcome.outputs.correctable }}
     env:
       AI_QA_AUTH_METHOD: ${{ vars.AI_QA_AUTH_METHOD }}
       AI_QA_MODEL: ${{ vars.AI_QA_MODEL }}
@@ -769,6 +791,11 @@ jobs:
         run: node ai-qa/scripts/run-stage.js --stage review
       - name: Validate the review output
         run: node ai-qa/scripts/validate-artifacts.js --stage review
+      # Artifact integrity is verified by the TRUSTED pipeline inside "Run the review agent" (run-stage.js) before the reviewer starts:
+      # the reviewer is read-only and has no general shell, so it is given the structured result instead of re-checking hashes itself.
+      - name: Classify the review outcome (does a review-driven correction apply?)
+        id: outcome
+        run: node ai-qa/scripts/review-status.js
       - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
         if: always()
         env:
@@ -780,6 +807,141 @@ jobs:
         with:
           name: ai-qa-review
           path: ai-qa-out/review
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 9b. review-correction: runs ONLY when the independent review returned CHANGES_REQUIRED with findings an automation correction can
+  #     fix. A trusted orchestrator (ai-qa/scripts/review-correct-loop.js) runs at most `maxReviewCorrectionAttempts` (2) rounds of:
+  #     correction agent -> scope/protected-evidence/no-weakening gate -> patch security gate -> scoped re-execution -> deterministic
+  #     integrity verification -> independent re-review. The job holds the QA credentials only for the re-execution; every Claude
+  #     session is a separate process with a scrubbed environment. It never publishes: the publishing decision (job 10) decides.
+  # ---------------------------------------------------------------------------------------------
+  review-correction:
+    name: 9b · Review-driven correction loop
+    needs: [validate-issue, validate-manual-artifacts, automation-generation-agent, automation-execution, review-agent]
+    if: >-
+      ${{ !cancelled() &&
+      needs.review-agent.outputs.correctable == 'true' &&
+      (github.event.inputs.stop_after || 'full') == 'full' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: ai-qa
+    permissions:
+      contents: read
+    outputs:
+      outcome: ${{ steps.loop.outputs.outcome }}
+    env:
+      AI_QA_AUTH_METHOD: ${{ vars.AI_QA_AUTH_METHOD }}
+      AI_QA_MODEL: ${{ vars.AI_QA_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies, Chromium and the pinned Claude Code CLI
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm install -g "@anthropic-ai/claude-code@${AI_QA_CLAUDE_CODE_VERSION}"
+      - name: Download the issue context
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-context
+          path: ai-qa-out/issue
+      - name: Download the validated manual artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-manual-validated
+          path: ai-qa-out/manual
+      - name: Download the automation artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-automation
+          path: ai-qa-out/automation
+      - name: Download the execution results
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-execution
+          path: ai-qa-out/execution
+      - name: Download the first review
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-review
+          path: ai-qa-out/review
+      - name: Re-verify manual artifact integrity
+        run: node ai-qa/scripts/verify-manifest.js --dir ai-qa-out/manual
+      - name: Apply the verified final patch (the code that was executed and reviewed)
+        run: |
+          PATCH=ai-qa-out/execution/final.patch
+          if [ -s "$PATCH" ]; then
+            node ai-qa/scripts/patch-cli.js verify --patch "$PATCH"
+            git apply --check "$PATCH"
+            git apply "$PATCH"
+            git status --short
+          fi
+      - name: Run the review-driven correction loop
+        id: loop
+        env:
+          CI: 'true'
+          BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
+          QA_BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          # OPTIONAL approved fixtures (support/syntheticData.js): same rules as the scoped execution job. Never read by a Claude process.
+          QA_SYNTHETIC_CUSTOMER_NAME: ${{ secrets.QA_SYNTHETIC_CUSTOMER_NAME }}
+          QA_SYNTHETIC_CUSTOMER_ID: ${{ secrets.QA_SYNTHETIC_CUSTOMER_ID }}
+          AI_QA_ALLOWED_HOST_PATTERNS: ${{ vars.AI_QA_ALLOWED_HOST_PATTERNS }}
+          AI_QA_DENIED_HOST_PATTERNS: ${{ vars.AI_QA_DENIED_HOST_PATTERNS }}
+          AI_QA_ALLOW_PRIVATE_NETWORK: ${{ vars.AI_QA_ALLOW_PRIVATE_NETWORK }}
+          ADMIN_LANDING_PATH: ${{ vars.ADMIN_LANDING_PATH }}
+          LOGIN_NAVIGATION_TIMEOUT_MS: ${{ vars.LOGIN_NAVIGATION_TIMEOUT_MS }}
+          BROWSER: ${{ vars.BROWSER }}
+          HEADLESS: ${{ vars.HEADLESS }}
+          SLOW_MO: ${{ vars.SLOW_MO }}
+          SCREENSHOT_PATH: ${{ vars.SCREENSHOT_PATH }}
+          VIDEO_PATH: ${{ vars.VIDEO_PATH }}
+          # Only the correction and review sessions use these; claude-runner passes them on, the QA variables above never reach Claude.
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'oauth_token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && secrets.ANTHROPIC_AUTH_TOKEN || '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
+        # Same hand-over as the scoped execution: the loop hosts the correction and review sessions as children, so it never has the QA
+        # credentials in its own environment (they travel over stdin; see ai-qa/lib/secret-handover.js and docs/ai-qa/SECURITY.md).
+        run: |
+          exec env -u QA_ADMIN_EMAIL -u QA_ADMIN_PASSWORD -u QA_SYNTHETIC_CUSTOMER_NAME -u QA_SYNTHETIC_CUSTOMER_ID \
+            node ai-qa/scripts/review-correct-loop.js --secrets-stdin <<EOF
+          QA_ADMIN_EMAIL=$(printf '%s' "$QA_ADMIN_EMAIL" | base64 -w0)
+          QA_ADMIN_PASSWORD=$(printf '%s' "$QA_ADMIN_PASSWORD" | base64 -w0)
+          QA_SYNTHETIC_CUSTOMER_NAME=$(printf '%s' "$QA_SYNTHETIC_CUSTOMER_NAME" | base64 -w0)
+          QA_SYNTHETIC_CUSTOMER_ID=$(printf '%s' "$QA_SYNTHETIC_CUSTOMER_ID" | base64 -w0)
+          EOF
+      - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          QA_SYNTHETIC_CUSTOMER_NAME: ${{ secrets.QA_SYNTHETIC_CUSTOMER_NAME }}
+          QA_SYNTHETIC_CUSTOMER_ID: ${{ secrets.QA_SYNTHETIC_CUSTOMER_ID }}
+        run: |
+          node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/review-loop
+          node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/execution
+          node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/review
+      # The FINAL execution evidence, final patch and review overlay the first ones in the publish job; the originals stay in
+      # review-loop/attempt-0 and in the earlier artifacts. The three paths share the root ai-qa-out/.
+      - name: Upload the review-loop results (attempts, final execution, final review)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-review-loop
+          path: |
+            ai-qa-out/review-loop
+            ai-qa-out/execution
+            ai-qa-out/review
           if-no-files-found: ignore
           retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
 
@@ -802,6 +964,7 @@ jobs:
       - automation-generation-agent
       - automation-execution
       - review-agent
+      - review-correction
     if: ${{ always() && needs.validate-issue.outputs.authorized == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -876,6 +1039,14 @@ jobs:
         with:
           name: ai-qa-review
           path: ai-qa-out/review
+      # The review-driven correction loop (job 9b) overlays the FINAL execution, review and loop summary; only when it ran.
+      - name: Download review-correction results (final execution, final review, attempt history)
+        if: ${{ needs.review-correction.result != 'skipped' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-review-loop
+          path: ai-qa-out
       # The eligibility decision (ai-qa/lib/publish-decision.js) runs first inside publish.js. A branch, commit, push and
       # draft PR happen ONLY for validated automation code changes; otherwise the issue comment is the whole result.
       - name: Publish the issue comment (decision first; a draft pull request only for eligible code changes)

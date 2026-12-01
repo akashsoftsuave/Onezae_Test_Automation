@@ -29,7 +29,8 @@ const UPSTREAM = {
   'validate-manual-artifacts': ['manual-testing-agent'],
   'automation-generation-agent': ['validate-manual-artifacts'],
   'automation-execution': ['automation-generation-agent'],
-  'review-agent': ['automation-generation-agent']
+  'review-agent': ['automation-generation-agent'],
+  'review-correction': ['review-agent']
 };
 
 /** Was this stage deliberately excluded by the `stop_after` input? */
@@ -55,7 +56,7 @@ function resolveStatus(stage, needs, { stopAfter } = {}) {
     if (stage === 'validate-issue' && out.status && out.status !== 'ACCEPTED') return 'INVALID';
     if (out.status === 'PENDING_CONFIGURATION') return 'PENDING_CONFIGURATION';
     // Scoped execution whose scenarios need an approved synthetic fixture that is not provisioned: never shown as PASSED.
-    if (out.status === 'BLOCKED') return 'BLOCKED';
+    if (out.status === 'BLOCKED' || out.status === 'INTEGRITY_FAILED') return 'BLOCKED';
     if (out.status === 'INVALID' || out.valid === 'false') return 'INVALID';
     // Agent steps run with continue-on-error, so a failed session leaves the job green with status=FAILED/TIMEOUT.
     if (out.status === 'FAILED' || out.status === 'TIMEOUT' || out.status === 'FAIL') return 'FAILED';

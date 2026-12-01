@@ -1,0 +1,68 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/integrity-verification.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "integrity-verification.json",
+  "description": "Deterministic artifact/code integrity verification produced by the trusted pipeline (never by an agent) before every independent review.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "stage", "generatedAt", "overall", "checks", "identity"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "stage": { "enum": ["review", "re-review"] },
+    "attempt": { "type": "integer", "minimum": 0 },
+    "generatedAt": { "$ref": "common.schema.json#/$defs/isoTime" },
+    "overall": { "enum": ["PASS", "FAIL"] },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "result"],
+        "properties": {
+          "id": { "enum": ["ISSUE_CONTEXT", "MANUAL_MANIFEST", "MANUAL_SCHEMAS", "AUTOMATION_ARTIFACTS", "AUTOMATION_PATCH", "EXECUTION_ARTIFACTS", "CODE_IDENTITY"] },
+          "label": { "type": "string", "maxLength": 200 },
+          "result": { "enum": ["PASS", "FAIL"] },
+          "detail": { "type": "string", "maxLength": 600 }
+        }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commitSha", "finalPatchSha256", "finalPatchFiles"],
+      "properties": {
+        "commitSha": { "type": "string", "maxLength": 64 },
+        "headSha": { "type": ["string", "null"], "maxLength": 64 },
+        "automationPatchSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "executedPatchSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "finalPatchSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "workingTreePatchSha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "finalPatchBytes": { "type": "integer", "minimum": 0 },
+        "finalPatchFiles": { "type": "array", "maxItems": 60, "items": { "type": "string", "maxLength": 200 } }
+      }
+    },
+    "stageFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "automationGeneration": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "decision": { "type": "string", "maxLength": 60 }, "note": { "type": "string", "maxLength": 400 } }
+        },
+        "scopedExecution": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "finalStatus": { "type": "string", "maxLength": 20 },
+            "scenarios": { "type": "integer", "minimum": 0 },
+            "passed": { "type": "integer", "minimum": 0 },
+            "failed": { "type": "integer", "minimum": 0 },
+            "note": { "type": "string", "maxLength": 400 }
+          }
+        }
+      }
+    }
+  }
+}

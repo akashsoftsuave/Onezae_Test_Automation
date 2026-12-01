@@ -12,6 +12,8 @@
   "maxBrowserActions": 120,
   "maxCorrectionAttempts": 2,
   "maxArtifactCorrectionAttempts": 2,
+  "maxReviewCorrectionAttempts": 2,
+  "maxReviewLoopBudgetUsd": 11,
   "artifactRetentionDays": 14,
   "maxIssueSectionChars": 8000,
   "maxIssueTotalChars": 30000,

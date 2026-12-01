@@ -7,6 +7,7 @@ const { readJson } = require('./util');
 const { resolveStatus, ICON } = require('./status');
 const { renderVerdictMarkdown, sanitizeVerdict } = require('./issue-verdict');
 const { sanitizeDecision } = require('./publish-decision');
+const { renderReviewLoop, renderDelivery } = require('./loop-report');
 
 const MAX_COMMENT_CHARS = 60000;
 const JOBS = [
@@ -18,7 +19,8 @@ const JOBS = [
   ['validate-manual-artifacts', 'Manual artifact validation'],
   ['automation-generation-agent', 'Automation generation agent'],
   ['automation-execution', 'Scoped automation execution'],
-  ['review-agent', 'Independent review agent']
+  ['review-agent', 'Independent review agent'],
+  ['review-correction', 'Review-driven correction loop']
 ];
 
 const clip = (value, n = 300) => redactText(String(value ?? '')).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').slice(0, n);
@@ -37,7 +39,8 @@ const STAGE_ARTIFACTS = [
   ['validate-manual-artifacts', 'ai-qa-manual-validation-report'],
   ['automation-generation-agent', 'ai-qa-automation'],
   ['automation-execution', 'ai-qa-execution'],
-  ['review-agent', 'ai-qa-review']
+  ['review-agent', 'ai-qa-review'],
+  ['review-correction', 'ai-qa-review-loop']
 ];
 
 function referencedArtifacts(needs) {
@@ -74,7 +77,7 @@ function noPrExplanation(d) {
  * Renders the sticky issue comment. Every value is sanitised and length-capped because the data
  * originates from agents that processed untrusted content.
  */
-function renderComment({ issueNumber, runId, repository, serverUrl = 'https://github.com', needs = {}, outRoot, decision, prUrl, branch, extraBlockers = [], stopAfter }) {
+function renderComment({ issueNumber, runId, repository, serverUrl = 'https://github.com', needs = {}, outRoot, decision, prUrl, branch, baseBranch, extraBlockers = [], stopAfter }) {
   const runUrl = `${serverUrl}/${repository}/actions/runs/${runId}`;
   const lines = [`<!-- ai-qa-run issue=${issueNumber} -->`, `## 🤖 AI QA workflow — run [${runId}](${runUrl})`, ''];
 
@@ -142,7 +145,7 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
 
   const automation = load(path.join(outRoot, 'automation', 'automation-result.json'));
   if (automation) {
-    lines.push('### Automation coverage', '', `Decision: **${automation.decision}**`, '', '| Test case | Coverage | Feature | Tags |', '|---|---|---|---|');
+    lines.push('### Automation coverage (generation stage, before execution)', '', `Decision: **${automation.decision}**`, '', '| Test case | Coverage | Feature | Tags |', '|---|---|---|---|');
     for (const c of automation.coverage) lines.push(`| ${c.testCaseId} | ${c.status} | \`${clip(c.featureFile, 80)}\` | ${c.tags.join(' ')} |`);
     lines.push('');
     if (automation.filesChanged.length > 0) lines.push('Generated or modified scripts:', ...automation.filesChanged.map((f) => `- \`${clip(f.path, 100)}\` (${f.action}) — ${clip(f.reason, 160)}`), '');
@@ -153,7 +156,7 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
   const execution = load(path.join(outRoot, 'execution', 'execution-summary.json'));
   if (execution) {
     const last = execution.attempts[execution.attempts.length - 1];
-    lines.push('### Scoped execution', '', `Result: **${execution.finalStatus}** · attempts ${execution.attempts.length} · corrections ${execution.corrections.used}/${execution.corrections.max}${last ? ` · scenarios ${last.totals.scenarios} (passed ${last.totals.passed}, failed ${last.totals.failed}${last.totals.blocked ? `, BLOCKED ${last.totals.blocked}` : ''})` : ''}`, '');
+    lines.push('### Scoped execution (final result of the code under review)', '', `Result: **${execution.finalStatus}** · attempts ${execution.attempts.length} · corrections ${execution.corrections.used}/${execution.corrections.max}${last ? ` · scenarios ${last.totals.scenarios} (passed ${last.totals.passed}, failed ${last.totals.failed}${last.totals.blocked ? `, BLOCKED ${last.totals.blocked}` : ''})` : ''}`, '');
     const failing = execution.attempts.flatMap((a) => a.failures.map((f) => ({ ...f, attempt: a.n })));
     if (failing.length > 0) lines.push('| Attempt | Scenario | Classification | Confidence |', '|---|---|---|---|', ...failing.map((f) => `| ${f.attempt} | ${clip(f.scenario, 100)} | ${f.classification} | ${f.confidence} |`), '');
     for (const note of execution.notes || []) lines.push(`- ${clip(note, 200)}`);
@@ -167,8 +170,11 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
     if (notable.length > 0) lines.push(...notable.map((f) => `- [${f.severity}] ${clip(f.file, 80)}${f.line ? `:${f.line}` : ''} — ${clip(f.issue, 200)}`), '');
   }
 
+  lines.push(...renderReviewLoop(load(path.join(outRoot, 'review-loop', 'review-loop-summary.json'))));
+
   const publishing = decision ? sanitizeDecision(decision) : null;
   if (publishing) lines.push(...renderPublishing(publishing));
+  lines.push(...renderDelivery({ decision: publishing, prUrl, branch, baseBranch }));
 
   lines.push('### Artifacts and pull request', '', `- Workflow run: ${runUrl}`);
   const artifacts = referencedArtifacts(needs);

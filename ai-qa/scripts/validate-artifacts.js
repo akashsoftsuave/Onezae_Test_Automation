@@ -21,7 +21,7 @@ const { buildManifest } = require('../lib/manifest');
 const { validate } = require('../lib/schemas');
 const { generateManualReports } = require('../lib/reports');
 const { appendStepSummary, annotate } = require('../lib/status');
-const { parseArgs, writeJson, REPO_ROOT } = require('../lib/util');
+const { parseArgs, readJson, writeJson, REPO_ROOT } = require('../lib/util');
 
 function main() {
   const args = parseArgs(process.argv.slice(2), { booleans: ['finalize', 'no-run-context', 'no-audit'] });
@@ -43,7 +43,10 @@ function main() {
   } else if (stage === 'automation') {
     outcome = validateAutomationStage({ dir, manualDir, runContext, secretValues });
   } else {
-    outcome = validateReviewStage({ dir, manualDir, runContext, secretValues });
+    // The trusted integrity verification (written by the pipeline before the review) is the source of truth for ARTIFACT_INTEGRITY.
+    const trusted = path.resolve(REPO_ROOT, 'ai-qa-out', 'integrity', 'integrity-verification.json');
+    const integrity = fs.existsSync(trusted) && !args['no-run-context'] ? readJson(trusted) : null;
+    outcome = validateReviewStage({ dir, manualDir, runContext, secretValues, integrity });
   }
 
   const { errors, warnings } = outcome;

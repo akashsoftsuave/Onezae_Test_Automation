@@ -34,8 +34,8 @@ test('workflow: triggers are issue opened/labeled and manual dispatch only', () 
   assert.match(gate, /contains\(github.event.issue.labels.\*.name, 'ai-qa'\)/);
 });
 
-test('workflow: the ten required jobs exist with the required dependency chain', () => {
-  assert.deepEqual(Object.keys(jobs), ['validate-issue', 'environment-preflight', 'claude-connectivity', 'browser-connectivity', 'manual-testing-agent', 'validate-manual-artifacts', 'automation-generation-agent', 'automation-execution', 'review-agent', 'publish-results']);
+test('workflow: the eleven required jobs exist with the required dependency chain', () => {
+  assert.deepEqual(Object.keys(jobs), ['validate-issue', 'environment-preflight', 'claude-connectivity', 'browser-connectivity', 'manual-testing-agent', 'validate-manual-artifacts', 'automation-generation-agent', 'automation-execution', 'review-agent', 'review-correction', 'publish-results']);
   const needs = (j) => [].concat(jobs[j].needs || []);
   assert.deepEqual(needs('environment-preflight'), ['validate-issue']);
   assert.deepEqual(needs('claude-connectivity'), ['validate-issue']);
@@ -45,7 +45,8 @@ test('workflow: the ten required jobs exist with the required dependency chain',
   assert.ok(needs('automation-generation-agent').includes('validate-manual-artifacts'));
   assert.ok(needs('automation-execution').includes('automation-generation-agent'));
   assert.ok(needs('review-agent').includes('automation-execution'));
-  assert.equal(needs('publish-results').length, 9, 'publishing waits for (and reports on) every other job');
+  assert.ok(needs('review-correction').includes('review-agent'), 'the correction loop starts from the first review');
+  assert.equal(needs('publish-results').length, 10, 'publishing waits for (and reports on) every other job');
   assert.match(jobs['publish-results'].if, /always\(\)/);
   assert.match(jobs['publish-results'].if, /authorized == 'true'/, 'unauthorised users never get a comment');
 });
@@ -59,7 +60,7 @@ test('workflow: permissions are explicit; only publish-results can write', () =>
   assert.deepEqual(workflow.permissions, {}, 'workflow default is no permissions');
   for (const [id, job] of Object.entries(jobs)) {
     assert.ok(job.permissions && typeof job.permissions === 'object', `${id} declares permissions`);
-    assert.ok(job['timeout-minutes'] > 0 && job['timeout-minutes'] <= 45, `${id} has a bounded timeout`);
+    assert.ok(job['timeout-minutes'] > 0 && job['timeout-minutes'] <= (id === 'review-correction' ? 120 : 45), `${id} has a bounded timeout`);
     const writes = Object.entries(job.permissions).filter(([, v]) => v === 'write').map(([k]) => k);
     if (id === 'publish-results') assert.deepEqual(writes.sort(), ['contents', 'issues', 'pull-requests']);
     else assert.deepEqual(writes, [], `${id} is read-only`);

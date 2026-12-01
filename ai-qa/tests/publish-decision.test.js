@@ -51,7 +51,7 @@ const allSuccess = () => ({
  * Builds a complete, consistent run in a temp directory. Every option overrides one fact.
  * `patch: null` means "no final.patch file at all"; `''` means an empty file.
  */
-function build({ module = 'Login', decision = 'NO_CHANGES_EXISTING_COVERAGE', patch = '', declared, execStatus = 'PASSED', review = 'APPROVED', manualValid = true, defects = 0, needs: needsPatch = {}, stopAfter = '', runIdInMeta = RUN, tamperManual = false, corrections = 0 } = {}) {
+function build({ module = 'Login', decision = 'NO_CHANGES_EXISTING_COVERAGE', patch = '', declared, execStatus = 'PASSED', review = 'APPROVED', manualValid = true, defects = 0, needs: needsPatch = {}, stopAfter = '', runIdInMeta = RUN, tamperManual = false, integrity = 'PASS', identity = 'ok', corrections = 0 } = {}) {
   const outRoot = tmp();
   const meta = metaFor(module);
   const manualDir = path.join(outRoot, 'manual');
@@ -71,6 +71,11 @@ function build({ module = 'Login', decision = 'NO_CHANGES_EXISTING_COVERAGE', pa
   if (execStatus) writeJ(path.join(outRoot, 'execution'), 'execution-summary.json', { meta, finalStatus: execStatus, attempts: [{ n: 0, command: 'node support/run-tests-with-report.js features/x.feature --tags "@T-1"', exitCode: 0, totals: { scenarios: 5, passed: 5, failed: 0, undefined: 0, skipped: 0 }, failures: [] }], corrections: { used: corrections, max: 2 }, notes: [] });
   if (patch !== null) { fs.mkdirSync(path.join(outRoot, 'execution'), { recursive: true }); fs.writeFileSync(path.join(outRoot, 'execution', 'final.patch'), patch); }
   if (review) writeJ(path.join(outRoot, 'review'), 'review-result.json', { meta, status: review, summary: 's', checks: [], findings: [], requirementCoverage: [] });
+  // The trusted pipeline records: patch identity of the executed code, and the integrity verification (with the reviewed patch hash).
+  const sha = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
+  const finalSha = sha(patch || '');
+  if (identity !== 'missing' && (patch !== null || execStatus)) writeJ(path.join(outRoot, 'execution'), 'patch-identity.json', { meta, finalPatchSha256: identity === 'executed-mismatch' ? sha('other') : finalSha });
+  if (review && integrity !== 'missing') writeJ(path.join(outRoot, 'review'), 'integrity-verification.json', { meta, stage: 'review', overall: integrity, checks: [{ id: 'CODE_IDENTITY', label: 'x', result: integrity }], identity: { commitSha: 'abc1234', finalPatchSha256: identity === 'reviewed-mismatch' ? sha('other') : finalSha, finalPatchFiles: [] } });
   const needs = { ...allSuccess(), ...needsPatch };
   return { outRoot, needs, run: (extra = {}) => decidePublishing({ needs, outRoot, issueNumber: ISSUE, runId: RUN, writablePaths: WRITABLE, stopAfter, ...extra }) };
 }
@@ -130,7 +135,7 @@ for (const module of MODULES) {
       assert.equal(d.decision, 'COMMENT_AND_DRAFT_PR');
       assert.equal(d.prStatus, 'ELIGIBLE');
       assert.deepEqual(d.patch.files, [decision === 'NEW_AUTOMATION' ? 'features/Generated.feature' : 'features/AdminLogin.feature']);
-      assert.ok(d.gates.every((g) => g.result === 'PASS'));
+      assert.ok(d.gates.every((g) => g.result === 'PASS' || g.id === 'correction'), 'every gate passed (the correction loop was not needed)');
     });
   }
 }
@@ -306,7 +311,7 @@ test('planPublish refuses a decision that does not match the patch on disk (fail
   fs.writeFileSync(path.join(b.outRoot, 'execution', 'final.patch'), newFilePatch('features/Swapped.feature'));
   const swapped = planPublish({ decision, issueNumber: ISSUE, runId: RUN, outRoot: b.outRoot, writablePaths: WRITABLE });
   assert.equal(swapped.create, false);
-  assert.match(swapped.reasons.join(), /does not match/);
+  assert.match(swapped.reasons.join(), /changed after the eligibility decision/);
   assert.equal(planPublish({ decision: { ...decision, createPr: false }, issueNumber: ISSUE, runId: RUN, outRoot: b.outRoot, writablePaths: WRITABLE }).create, false);
   assert.throws(() => planPublish({ decision, issueNumber: '3; rm', runId: RUN, outRoot: b.outRoot, writablePaths: WRITABLE }), /Invalid/);
   assert.throws(() => planPublish({ decision, issueNumber: ISSUE, runId: '../x', outRoot: b.outRoot, writablePaths: WRITABLE }), /Invalid/);
@@ -492,7 +497,7 @@ test('execution refuses to start when declared or selected files are missing fro
   // Existing-coverage runs (nothing declared) only need the selected feature files.
   assert.deepEqual(findMissingAutomationFiles({ repoRoot: repo, executionPaths: ['features/AdminLogin.feature'], declaredFiles: [] }), []);
   assert.deepEqual(findMissingAutomationFiles({ repoRoot: repo, executionPaths: ['features/Dashboard.feature'], declaredFiles: [] }), ['features/Dashboard.feature']);
-  const script = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'run-scoped-tests.js'), 'utf8');
+  const script = fs.readFileSync(path.join(__dirname, '..', 'lib', 'scoped-execution.js'), 'utf8');
   assert.match(script, /missingFiles\.length > 0\) \{[\s\S]*finalStatus = 'ERROR'/, 'the runner marks the run ERROR instead of executing');
 });
 
@@ -571,4 +576,32 @@ test('Scenario B: brand-new feature + page object + steps on an empty baseline =
   const d = build({ module: 'Customers', decision: 'NEW_AUTOMATION', patch }).run();
   assert.equal(d.createPr, true);
   assert.deepEqual(d.patch.files, files);
+});
+
+// ------------------------------------------------------------------ trusted integrity and patch identity (review-driven correction)
+for (const [label, options, code] of [
+  ['the trusted integrity verification FAILED', { integrity: 'FAIL' }, 'INTEGRITY_FAILED'],
+  ['the trusted integrity verification is missing', { integrity: 'missing' }, 'INTEGRITY_FAILED'],
+  ['there is no identity record of the executed code', { identity: 'missing' }, 'PATCH_IDENTITY_MISMATCH'],
+  ['the executed patch differs from the final patch', { identity: 'executed-mismatch' }, 'PATCH_IDENTITY_MISMATCH'],
+  ['the reviewed patch differs from the final patch', { identity: 'reviewed-mismatch' }, 'PATCH_IDENTITY_MISMATCH']
+]) {
+  test(`Scenario B: ${label} => COMMENT_ONLY, no PR (every other gate passed)`, () => {
+    const d = build({ decision: 'NEW_AUTOMATION', patch: newFilePatch('features/Generated.feature'), ...options }).run();
+    assertNoPr(d, 'BLOCKED');
+    assert.ok(reasons(d).includes(code), reasons(d).join());
+  });
+}
+
+test('Scenario A: a failed trusted integrity verification is reported even when no code change is needed', () => {
+  const d = build({ integrity: 'FAIL' }).run();
+  assert.equal(d.createPr, false);
+  assert.ok(reasons(d).includes('INTEGRITY_FAILED'));
+  assert.notEqual(d.primaryReason.code, 'NO_CHANGES_EXISTING_COVERAGE');
+});
+
+test('Scenario B: the decision records the sha256 of the final patch it evaluated', () => {
+  const patch = newFilePatch('features/Generated.feature');
+  const d = build({ decision: 'NEW_AUTOMATION', patch }).run();
+  assert.equal(d.patch.sha256, require('node:crypto').createHash('sha256').update(patch).digest('hex'));
 });
