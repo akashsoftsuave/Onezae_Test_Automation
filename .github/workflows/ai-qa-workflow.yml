@@ -1,0 +1,806 @@
+name: AI QA Workflow
+
+# The run name carries the issue number: the duplicate-trigger guard (opened + labeled fire together) matches on it.
+run-name: AI QA · issue #${{ github.event.issue.number || github.event.inputs.issue_number }} (${{ github.event_name == 'workflow_dispatch' && 'dispatch' || github.event.action }})
+
+# Issue-driven multi-agent QA: manual testing agent -> automation generation agent -> independent
+# review agent, each a SEPARATE Claude session that communicates only through validated artifacts.
+# Architecture, setup and security model: docs/ai-qa/README.md and docs/ai-qa/SECURITY.md
+#
+# NOTE: `issues` and `workflow_dispatch` events run the copy of this file that is on the DEFAULT
+# branch. Merge it (and the files it uses) before expecting the issue trigger to fire.
+
+on:
+  issues:
+    types: [opened, labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Number of the open ai-qa issue to process (testing / recovery)
+        required: true
+        type: string
+      stop_after:
+        description: How far to run
+        required: false
+        default: full
+        type: choice
+        options:
+          - preflight
+          - manual
+          - automation
+          - full
+
+# Everything is denied by default; each job requests exactly what it needs.
+permissions: {}
+
+# One run per issue at a time. Queued runs wait instead of cancelling a run that is mid-flight.
+concurrency:
+  group: ai-qa-issue-${{ github.event.issue.number || github.event.inputs.issue_number }}
+  cancel-in-progress: false
+
+env:
+  ISSUE_NUMBER: ${{ github.event.issue.number || github.event.inputs.issue_number }}
+  NODE_VERSION: '22'
+  # Pinned: the CLI version that was verified locally (flags used by ai-qa/lib/claude-runner.js).
+  AI_QA_CLAUDE_CODE_VERSION: '2.1.332'
+
+jobs:
+  # ---------------------------------------------------------------------------------------------
+  # 1. validate-issue: authorise the actor, fetch the issue as DATA, validate the form.
+  #    No secrets are available to this job.
+  # ---------------------------------------------------------------------------------------------
+  validate-issue:
+    name: 1 · Validate issue
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'ai-qa')) ||
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ai-qa')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      actions: read   # list this workflow's recent runs for the duplicate-trigger guard
+    outputs:
+      authorized: ${{ steps.authz.outputs.authorized == 'true' && steps.dedupe.outputs.duplicate != 'true' }}
+      valid: ${{ steps.parse.outputs.valid }}
+      module: ${{ steps.parse.outputs.module }}
+    steps:
+      - name: Check out the default-branch code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Authorise the triggering user
+        id: authz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AI_QA_ACTOR: ${{ github.event.sender.login || github.actor }}
+          AI_QA_REPOSITORY: ${{ github.repository }}
+          AI_QA_ALLOWED_USERS: ${{ vars.AI_QA_ALLOWED_USERS }}
+        run: node ai-qa/scripts/authorize-actor.js
+
+      - name: Skip duplicate triggers
+        id: dedupe
+        # Creating an issue that already has the label fires `opened` AND `labeled`; run the work once.
+        # workflow_dispatch (the recovery path) is never deduplicated.
+        if: steps.authz.outputs.authorized == 'true' && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AI_QA_ISSUE_NUMBER: ${{ env.ISSUE_NUMBER }}
+          AI_QA_REPOSITORY: ${{ github.repository }}
+          AI_QA_RUN_ID: ${{ github.run_id }}
+          AI_QA_WORKFLOW_FILE: ai-qa-workflow.yml
+        run: node ai-qa/scripts/dedupe-runs.js
+
+      - name: Fetch the issue as data
+        id: fetch
+        if: steps.authz.outputs.authorized == 'true' && steps.dedupe.outputs.duplicate != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AI_QA_ISSUE_NUMBER: ${{ env.ISSUE_NUMBER }}
+          AI_QA_REPOSITORY: ${{ github.repository }}
+          AI_QA_REQUIRE_LABEL: ${{ github.event_name == 'issues' && 'ai-qa' || '' }}
+        run: node ai-qa/scripts/fetch-issue.js
+
+      - name: Parse and validate the issue form
+        id: parse
+        if: steps.fetch.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_AUTHOR: ${{ steps.fetch.outputs.author }}
+          AI_QA_ALLOWED_ENVIRONMENTS: ${{ vars.AI_QA_ALLOWED_ENVIRONMENTS }}
+        run: |
+          node ai-qa/scripts/parse-issue.js \
+            --body-file ai-qa-out/issue-raw/body.txt \
+            --title-file ai-qa-out/issue-raw/title.txt \
+            --number "$ISSUE_NUMBER" \
+            --author "$ISSUE_AUTHOR" \
+            --repository "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" \
+            --sha "$GITHUB_SHA"
+
+      - name: Upload issue context
+        if: steps.parse.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-issue-context
+          path: ai-qa-out/issue
+          if-no-files-found: error
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 2. environment-preflight: DNS, HTTPS, response, tunnel warning, auth requirement, identity.
+  #    No secrets. Fails closed unless QA_BASE_URL matches AI_QA_ALLOWED_HOST_PATTERNS.
+  # ---------------------------------------------------------------------------------------------
+  environment-preflight:
+    name: 2 · Environment preflight
+    needs: validate-issue
+    if: needs.validate-issue.outputs.valid == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.preflight.outputs.ok }}
+    env:
+      QA_BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
+      AI_QA_ALLOWED_HOST_PATTERNS: ${{ vars.AI_QA_ALLOWED_HOST_PATTERNS }}
+      AI_QA_DENIED_HOST_PATTERNS: ${{ vars.AI_QA_DENIED_HOST_PATTERNS }}
+      AI_QA_ALLOW_PRIVATE_NETWORK: ${{ vars.AI_QA_ALLOW_PRIVATE_NETWORK }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+      - name: Preflight the QA application
+        id: preflight
+        run: node ai-qa/scripts/environment-preflight.js
+      - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
+        if: always()
+        run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/preflight
+      - name: Upload preflight report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-preflight-environment
+          path: ai-qa-out/preflight
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 3. claude-connectivity: authentication, repository access, CLAUDE.md + instruction discovery,
+  #    structured output. Missing credentials => PENDING_CONFIGURATION (not a crash).
+  # ---------------------------------------------------------------------------------------------
+  claude-connectivity:
+    name: 3 · Claude connectivity
+    needs: validate-issue
+    if: needs.validate-issue.outputs.valid == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ai-qa
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.claude.outputs.ok }}
+      status: ${{ steps.claude.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+      - name: Install the pinned Claude Code CLI
+        run: npm install -g "@anthropic-ai/claude-code@${AI_QA_CLAUDE_CODE_VERSION}"
+      - name: Verify Claude connectivity
+        id: claude
+        env:
+          AI_QA_AUTH_METHOD: ${{ vars.AI_QA_AUTH_METHOD }}
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'oauth_token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && secrets.ANTHROPIC_AUTH_TOKEN || '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
+          AI_QA_MODEL: ${{ vars.AI_QA_MODEL }}
+        run: node ai-qa/scripts/claude-connectivity.js
+      - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+        run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/preflight
+      - name: Upload connectivity report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-preflight-claude
+          path: ai-qa-out/preflight/claude.json
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 4. browser-connectivity: Playwright MCP (primary) and the controlled adapter (fallback) are both
+  #    exercised over the real MCP protocol against the QA login page; then, if Claude is available,
+  #    Claude itself must call the browser tools. Selects the mode for the manual agent.
+  # ---------------------------------------------------------------------------------------------
+  browser-connectivity:
+    name: 4 · Browser connectivity
+    needs: [validate-issue, environment-preflight, claude-connectivity]
+    if: ${{ !cancelled() && needs.environment-preflight.outputs.ok == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ai-qa
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.final.outputs.ok }}
+      mode: ${{ steps.final.outputs.mode }}
+      claude_verified: ${{ steps.claude_probe.outputs.ok }}
+    env:
+      QA_BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
+      AI_QA_ALLOWED_HOST_PATTERNS: ${{ vars.AI_QA_ALLOWED_HOST_PATTERNS }}
+      AI_QA_DENIED_HOST_PATTERNS: ${{ vars.AI_QA_DENIED_HOST_PATTERNS }}
+      AI_QA_ALLOW_PRIVATE_NETWORK: ${{ vars.AI_QA_ALLOW_PRIVATE_NETWORK }}
+      AI_QA_BROWSER_NO_SANDBOX: ${{ vars.AI_QA_BROWSER_NO_SANDBOX }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+      - name: Install Chromium for the controlled adapter
+        run: npx playwright install --with-deps chromium
+      - name: Exercise both browser modes against the QA login page
+        id: modes
+        # Playwright MCP drives the Google Chrome that is pre-installed on GitHub-hosted runners.
+        run: node ai-qa/scripts/browser-connectivity.js
+      - name: Install the pinned Claude Code CLI
+        if: needs.claude-connectivity.outputs.ok == 'true' && steps.modes.outputs.ok == 'true'
+        run: npm install -g "@anthropic-ai/claude-code@${AI_QA_CLAUDE_CODE_VERSION}"
+      - name: Verify that Claude can invoke the browser tools
+        id: claude_probe
+        if: needs.claude-connectivity.outputs.ok == 'true' && steps.modes.outputs.ok == 'true'
+        env:
+          AI_QA_AUTH_METHOD: ${{ vars.AI_QA_AUTH_METHOD }}
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'oauth_token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && secrets.ANTHROPIC_AUTH_TOKEN || '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
+          AI_QA_MODEL: ${{ vars.AI_QA_MODEL }}
+        run: node ai-qa/scripts/claude-browser-probe.js --auto
+      - name: Decide the browser mode
+        id: final
+        if: always() && steps.modes.outputs.ok == 'true'
+        env:
+          PROBE_OUTCOME: ${{ steps.claude_probe.outcome }}
+          PROBED_MODE: ${{ steps.claude_probe.outputs.mode }}
+          SELECTED_MODE: ${{ steps.modes.outputs.mode }}
+        run: |
+          # A browser mode is usable only if Claude could drive it, or if Claude is not configured yet
+          # (the manual agent job is gated on Claude connectivity separately).
+          if [ "$PROBE_OUTCOME" = "failure" ]; then
+            echo "Claude could not invoke the browser tools in any usable mode."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          MODE="${PROBED_MODE:-$SELECTED_MODE}"
+          if [ -z "$MODE" ] || [ "$MODE" = "none" ]; then MODE="$SELECTED_MODE"; fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+      - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+        run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/preflight
+      - name: Upload browser reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-preflight-browser
+          path: |
+            ai-qa-out/preflight/browser.json
+            ai-qa-out/preflight/claude-browser.json
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 5. manual-testing-agent: a separate Claude session as a Senior Manual QA Engineer. QA
+  #    credentials reach only the browser MCP process, through a 0600 file outside the workspace.
+  # ---------------------------------------------------------------------------------------------
+  manual-testing-agent:
+    name: 5 · Manual testing agent
+    needs: [validate-issue, environment-preflight, claude-connectivity, browser-connectivity]
+    if: >-
+      ${{ !cancelled() &&
+      needs.validate-issue.outputs.valid == 'true' &&
+      needs.environment-preflight.outputs.ok == 'true' &&
+      needs.claude-connectivity.outputs.ok == 'true' &&
+      needs.browser-connectivity.outputs.ok == 'true' &&
+      github.event.inputs.stop_after != 'preflight' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ai-qa
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.agent.outputs.status }}
+    env:
+      QA_BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
+      AI_QA_ALLOWED_HOST_PATTERNS: ${{ vars.AI_QA_ALLOWED_HOST_PATTERNS }}
+      AI_QA_DENIED_HOST_PATTERNS: ${{ vars.AI_QA_DENIED_HOST_PATTERNS }}
+      AI_QA_ALLOW_PRIVATE_NETWORK: ${{ vars.AI_QA_ALLOW_PRIVATE_NETWORK }}
+      AI_QA_MAX_BROWSER_ACTIONS: ${{ vars.AI_QA_MAX_BROWSER_ACTIONS }}
+      AI_QA_BROWSER_NO_SANDBOX: ${{ vars.AI_QA_BROWSER_NO_SANDBOX }}
+      AI_QA_AUTH_METHOD: ${{ vars.AI_QA_AUTH_METHOD }}
+      AI_QA_MODEL: ${{ vars.AI_QA_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+      - name: Install Chromium (controlled adapter) and the pinned Claude Code CLI
+        run: |
+          npx playwright install --with-deps chromium
+          npm install -g "@anthropic-ai/claude-code@${AI_QA_CLAUDE_CODE_VERSION}"
+      - name: Download the issue context
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-context
+          path: ai-qa-out/issue
+      - name: Run the manual testing agent
+        id: agent
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'oauth_token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && secrets.ANTHROPIC_AUTH_TOKEN || '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          BROWSER_MODE: ${{ needs.browser-connectivity.outputs.mode }}
+        run: node ai-qa/scripts/run-stage.js --stage manual --browser-mode "$BROWSER_MODE"
+      - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+        run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/manual
+      - name: Upload raw manual artifacts (validated in the next job)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-manual-raw
+          path: |
+            ai-qa-out/manual
+            !ai-qa-out/manual/mcp-output/**
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 6. validate-manual-artifacts: schemas, evidence/audit cross-checks, secret scan, reports,
+  #    manifest. Only artifacts that pass are handed to the automation agent.
+  # ---------------------------------------------------------------------------------------------
+  validate-manual-artifacts:
+    name: 6 · Validate manual artifacts
+    needs: [validate-issue, manual-testing-agent]
+    if: ${{ !cancelled() && needs.manual-testing-agent.result != 'skipped' && needs.validate-issue.outputs.valid == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ai-qa
+    permissions:
+      contents: read
+    outputs:
+      valid: ${{ steps.validate.outputs.valid }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+      - name: Download the issue context
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-context
+          path: ai-qa-out/issue
+      - name: Download the raw manual artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-manual-raw
+          path: ai-qa-out/manual
+      - name: Validate, render reports and build the manifest
+        id: validate
+        continue-on-error: true
+        env:
+          # Secret VALUES are used only to scan artifacts for leaks.
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+        run: node ai-qa/scripts/validate-artifacts.js --stage manual --finalize
+      - name: Upload validated manual artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-manual-validated
+          path: ai-qa-out/manual
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+      - name: Fail the job when validation failed
+        if: steps.validate.outcome != 'success'
+        run: |
+          echo "Manual artifacts failed validation; downstream agents are blocked."
+          exit 1
+
+  # ---------------------------------------------------------------------------------------------
+  # 7. automation-generation-agent: separate session; reads only the VALIDATED manual artifacts
+  #    (integrity re-verified) and the repository. No QA credentials, no browser, no network tools.
+  # ---------------------------------------------------------------------------------------------
+  automation-generation-agent:
+    name: 7 · Automation generation agent
+    needs: [validate-issue, validate-manual-artifacts]
+    if: >-
+      ${{ !cancelled() &&
+      needs.validate-manual-artifacts.outputs.valid == 'true' &&
+      contains(fromJSON('["automation","full"]'), github.event.inputs.stop_after || 'full') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ai-qa
+    permissions:
+      contents: read
+    outputs:
+      valid: ${{ steps.validate.outputs.valid }}
+    env:
+      AI_QA_AUTH_METHOD: ${{ vars.AI_QA_AUTH_METHOD }}
+      AI_QA_MODEL: ${{ vars.AI_QA_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies (no lifecycle scripts) and the pinned Claude Code CLI
+        run: |
+          npm ci --ignore-scripts
+          npm install -g "@anthropic-ai/claude-code@${AI_QA_CLAUDE_CODE_VERSION}"
+      - name: Download the issue context
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-context
+          path: ai-qa-out/issue
+      - name: Download the validated manual artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-manual-validated
+          path: ai-qa-out/manual
+      - name: Re-verify manual artifact integrity
+        run: node ai-qa/scripts/verify-manifest.js --dir ai-qa-out/manual
+      - name: Run the automation generation agent
+        id: agent
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'oauth_token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && secrets.ANTHROPIC_AUTH_TOKEN || '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
+        run: node ai-qa/scripts/run-stage.js --stage automation
+      - name: Validate the automation output
+        id: validate
+        run: |
+          if node ai-qa/scripts/validate-artifacts.js --stage automation; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+      - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+        run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/automation
+      - name: Upload automation artifacts (result, traceability, patch)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-automation
+          path: ai-qa-out/automation
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 8. automation-execution: applies the verified patch, runs ONLY the requested scenarios with the
+  #    existing Cucumber runner, classifies failures, and allows at most two bounded corrections
+  #    (a separate Claude process that never receives QA credentials).
+  # ---------------------------------------------------------------------------------------------
+  automation-execution:
+    name: 8 · Scoped automation execution
+    needs: [validate-issue, validate-manual-artifacts, automation-generation-agent]
+    if: >-
+      ${{ !cancelled() &&
+      needs.automation-generation-agent.outputs.valid == 'true' &&
+      contains(fromJSON('["automation","full"]'), github.event.inputs.stop_after || 'full') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ai-qa
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.run.outputs.status }}
+    env:
+      AI_QA_AUTH_METHOD: ${{ vars.AI_QA_AUTH_METHOD }}
+      AI_QA_MODEL: ${{ vars.AI_QA_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies, Chromium and the pinned Claude Code CLI
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm install -g "@anthropic-ai/claude-code@${AI_QA_CLAUDE_CODE_VERSION}"
+      - name: Download the issue context
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-context
+          path: ai-qa-out/issue
+      - name: Download the validated manual artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-manual-validated
+          path: ai-qa-out/manual
+      - name: Download the automation artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-automation
+          path: ai-qa-out/automation
+      - name: Re-verify manual artifact integrity
+        run: node ai-qa/scripts/verify-manifest.js --dir ai-qa-out/manual
+      - name: Verify and apply the automation patch
+        run: |
+          PATCH=ai-qa-out/automation/automation.patch
+          if [ -s "$PATCH" ]; then
+            node ai-qa/scripts/patch-cli.js verify --patch "$PATCH"
+            git apply --check "$PATCH"
+            git apply "$PATCH"
+            git status --short
+          else
+            echo "No patch: the agent mapped the scenarios to existing coverage."
+          fi
+      - name: Validate Cucumber bindings
+        run: npm run test:dry-run
+      - name: Run the scoped scenarios
+        id: run
+        env:
+          CI: 'true'
+          # Variables/secrets consumed by the existing framework (same names as the existing CI).
+          BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
+          QA_BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          AI_QA_ALLOWED_HOST_PATTERNS: ${{ vars.AI_QA_ALLOWED_HOST_PATTERNS }}
+          AI_QA_DENIED_HOST_PATTERNS: ${{ vars.AI_QA_DENIED_HOST_PATTERNS }}
+          AI_QA_ALLOW_PRIVATE_NETWORK: ${{ vars.AI_QA_ALLOW_PRIVATE_NETWORK }}
+          ADMIN_LANDING_PATH: ${{ vars.ADMIN_LANDING_PATH }}
+          LOGIN_NAVIGATION_TIMEOUT_MS: ${{ vars.LOGIN_NAVIGATION_TIMEOUT_MS }}
+          BROWSER: ${{ vars.BROWSER }}
+          HEADLESS: ${{ vars.HEADLESS }}
+          SLOW_MO: ${{ vars.SLOW_MO }}
+          SCREENSHOT_PATH: ${{ vars.SCREENSHOT_PATH }}
+          VIDEO_PATH: ${{ vars.VIDEO_PATH }}
+          # Only the correction session needs this, and it never receives the QA variables above.
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'oauth_token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && secrets.ANTHROPIC_AUTH_TOKEN || '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
+        run: node ai-qa/scripts/run-scoped-tests.js
+      - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+        run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/execution
+      - name: Upload execution results (reports, summary, final patch)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-execution
+          path: ai-qa-out/execution
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 9. review-agent: independent session. Read-only on the repository.
+  # ---------------------------------------------------------------------------------------------
+  review-agent:
+    name: 9 · Independent review agent
+    needs: [validate-issue, validate-manual-artifacts, automation-generation-agent, automation-execution]
+    if: >-
+      ${{ !cancelled() &&
+      needs.automation-generation-agent.outputs.valid == 'true' &&
+      (github.event.inputs.stop_after || 'full') == 'full' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: ai-qa
+    permissions:
+      contents: read
+    env:
+      AI_QA_AUTH_METHOD: ${{ vars.AI_QA_AUTH_METHOD }}
+      AI_QA_MODEL: ${{ vars.AI_QA_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install dependencies (no lifecycle scripts) and the pinned Claude Code CLI
+        run: |
+          npm ci --ignore-scripts
+          npm install -g "@anthropic-ai/claude-code@${AI_QA_CLAUDE_CODE_VERSION}"
+      - name: Download the issue context
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-context
+          path: ai-qa-out/issue
+      - name: Download the validated manual artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-manual-validated
+          path: ai-qa-out/manual
+      - name: Download the automation artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-automation
+          path: ai-qa-out/automation
+      - name: Download the execution results
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-execution
+          path: ai-qa-out/execution
+      - name: Re-verify manual artifact integrity
+        run: node ai-qa/scripts/verify-manifest.js --dir ai-qa-out/manual
+      - name: Apply the verified changes so the reviewer sees the real diff
+        run: |
+          PATCH=ai-qa-out/execution/final.patch
+          [ -s "$PATCH" ] || PATCH=ai-qa-out/automation/automation.patch
+          if [ -s "$PATCH" ]; then
+            node ai-qa/scripts/patch-cli.js verify --patch "$PATCH"
+            git apply "$PATCH"
+          fi
+      - name: Run the review agent
+        id: agent
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'oauth_token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && secrets.ANTHROPIC_AUTH_TOKEN || '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
+        run: node ai-qa/scripts/run-stage.js --stage review
+      - name: Validate the review output
+        run: node ai-qa/scripts/validate-artifacts.js --stage review
+      - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
+        run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/review
+      - name: Upload review artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-review
+          path: ai-qa-out/review
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+
+  # ---------------------------------------------------------------------------------------------
+  # 10. publish-results: the ONLY job with write permissions and the only place a branch/PR/comment
+  #     is created. It holds no Claude or QA secret, installs no dependencies, re-verifies the patch,
+  #     opens a DRAFT PR, never merges, never closes the issue, never publishes to GitHub Pages.
+  # ---------------------------------------------------------------------------------------------
+  publish-results:
+    name: 10 · Publish results
+    needs:
+      - validate-issue
+      - environment-preflight
+      - claude-connectivity
+      - browser-connectivity
+      - manual-testing-agent
+      - validate-manual-artifacts
+      - automation-generation-agent
+      - automation-execution
+      - review-agent
+    if: ${{ always() && needs.validate-issue.outputs.authorized == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Check out the default-branch code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Download the issue context
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-context
+          path: ai-qa-out/issue
+      - name: Download preflight reports
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ai-qa-preflight-*
+          path: ai-qa-out/preflight
+          merge-multiple: true
+      - name: Download validated manual artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-manual-validated
+          path: ai-qa-out/manual
+      - name: Download automation artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-automation
+          path: ai-qa-out/automation
+      - name: Download execution results
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-execution
+          path: ai-qa-out/execution
+      - name: Download review results
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-review
+          path: ai-qa-out/review
+      - name: Publish the issue comment and draft pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AI_QA_NEEDS_JSON: ${{ toJSON(needs) }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          node ai-qa/scripts/publish.js \
+            --issue "$ISSUE_NUMBER" \
+            --run-id "$GITHUB_RUN_ID" \
+            --repository "$GITHUB_REPOSITORY" \
+            --base "$BASE_BRANCH"

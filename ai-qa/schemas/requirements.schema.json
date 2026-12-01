@@ -1,0 +1,54 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/requirements.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "requirements.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "requirements"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "description", "source", "acceptanceCriteria", "priority", "clarificationRequired"],
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/requirementId" },
+          "title": { "$ref": "common.schema.json#/$defs/shortText" },
+          "description": { "$ref": "common.schema.json#/$defs/longText" },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "ref"],
+            "properties": {
+              "type": { "enum": ["issue", "document", "application-flow", "existing-automation", "inferred"] },
+              "ref": { "$ref": "common.schema.json#/$defs/shortText" }
+            }
+          },
+          "acceptanceCriteria": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "text"],
+              "properties": {
+                "id": { "$ref": "common.schema.json#/$defs/acceptanceCriterionId" },
+                "text": { "$ref": "common.schema.json#/$defs/longText" }
+              }
+            }
+          },
+          "priority": { "$ref": "common.schema.json#/$defs/priority" },
+          "clarificationRequired": { "type": "boolean" },
+          "clarificationNote": { "type": "string", "maxLength": 1000 }
+        }
+      }
+    },
+    "assumptions": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/shortText" }, "maxItems": 30 },
+    "outOfScope": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/shortText" }, "maxItems": 30 }
+  }
+}

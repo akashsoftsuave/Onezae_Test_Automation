@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "1.0.0",
+  "modules": {
+    "Login": {
+      "enabled": true,
+      "featureFiles": ["features/AdminLogin.feature"],
+      "pageObjects": ["pages/AdminLoginPage.js"],
+      "stepDefinitions": ["step_definitions/AdminLogin.steps.js"],
+      "moduleTags": ["@Login"],
+      "scenarioTagPattern": "^@LOGIN-\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "Dashboard": {
+      "enabled": false,
+      "featureFiles": ["features/Dashboard.feature"],
+      "pageObjects": ["pages/DashboardPage.js"],
+      "stepDefinitions": ["step_definitions/Dashboard.steps.js"],
+      "moduleTags": ["@Dashboard"],
+      "scenarioTagPattern": "^@DASH_\\d{3}$",
+      "pocMaxScenarios": 5
+    }
+  },
+  "writablePaths": ["features/", "pages/", "step_definitions/", "utils/"],
+  "reportPaths": ["docs/ai-qa/runs/"],
+  "referenceRoots": ["docs/", "requirements/", "ai-qa/requirements/", "features/", "pages/", "step_definitions/", "README.md"]
+}

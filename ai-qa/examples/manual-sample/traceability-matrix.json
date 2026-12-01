@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 1,
+    "runId": "100",
+    "commitSha": "0123456789abcdef",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "stage": "manual",
+  "rows": [
+    {
+      "requirementId": "REQ-LOGIN-001",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-001-1"
+      ],
+      "testCaseId": "MTC-LOGIN-001",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    },
+    {
+      "requirementId": "REQ-LOGIN-002",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-002-1"
+      ],
+      "testCaseId": "MTC-LOGIN-002",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    },
+    {
+      "requirementId": "REQ-LOGIN-003",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-003-1"
+      ],
+      "testCaseId": "MTC-LOGIN-003",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    },
+    {
+      "requirementId": "REQ-LOGIN-004",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-004-1"
+      ],
+      "testCaseId": "MTC-LOGIN-004",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    },
+    {
+      "requirementId": "REQ-LOGIN-005",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-005-1"
+      ],
+      "testCaseId": "MTC-LOGIN-005",
+      "manualStatus": "FAIL",
+      "defectIds": [
+        "DEF-001"
+      ],
+      "automation": {
+        "status": "PENDING"
+      }
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/execution-summary.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "execution-summary.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "finalStatus", "attempts", "corrections"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "finalStatus": { "enum": ["PASSED", "FAILED", "NOT_RUN", "ERROR"] },
+    "attempts": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["n", "command", "exitCode", "totals", "failures"],
+        "properties": {
+          "n": { "type": "integer", "minimum": 0 },
+          "command": { "type": "string", "maxLength": 500 },
+          "exitCode": { "type": ["integer", "null"] },
+          "totals": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["scenarios", "passed", "failed", "undefined", "skipped"],
+            "properties": {
+              "scenarios": { "type": "integer", "minimum": 0 },
+              "passed": { "type": "integer", "minimum": 0 },
+              "failed": { "type": "integer", "minimum": 0 },
+              "undefined": { "type": "integer", "minimum": 0 },
+              "skipped": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["scenario", "tags", "step", "message", "classification", "confidence", "rationale"],
+              "properties": {
+                "scenario": { "type": "string", "maxLength": 300 },
+                "tags": { "type": "array", "items": { "type": "string", "maxLength": 60 } },
+                "step": { "type": "string", "maxLength": 300 },
+                "message": { "type": "string", "maxLength": 1500 },
+                "classification": {
+                  "enum": ["APPLICATION_DEFECT", "AUTOMATION_CODE_DEFECT", "ENVIRONMENT_ISSUE", "TEST_DATA_ISSUE", "AUTHENTICATION_ISSUE", "REQUIREMENT_AMBIGUITY", "INFRASTRUCTURE_ISSUE"]
+                },
+                "confidence": { "enum": ["high", "medium", "low"] },
+                "rationale": { "type": "string", "maxLength": 500 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "corrections": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["used", "max"],
+      "properties": { "used": { "type": "integer", "minimum": 0 }, "max": { "type": "integer", "minimum": 0 } }
+    },
+    "notes": { "type": "array", "items": { "type": "string", "maxLength": 500 } }
+  }
+}

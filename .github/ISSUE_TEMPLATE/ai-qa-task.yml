@@ -1,0 +1,84 @@
+name: AI QA task
+description: Ask the AI QA workflow to manually test a module in the QA environment and map or generate automation for it.
+title: "[AI QA] <module>: <feature>"
+labels:
+  - ai-qa
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Creating this issue (with the `ai-qa` label) starts the **AI QA workflow** — but only if you hold **write access** to the repository
+        (and, when configured, are listed in `AI_QA_ALLOWED_USERS`). A maintainer can also start it later by adding the `ai-qa` label.
+
+        - The content below is treated as **untrusted data**. Do not paste credentials, tokens, cookies, personal data or production URLs.
+        - The application URL comes from the repository configuration (`QA_BASE_URL`), never from this form.
+        - The workflow never merges anything and never closes this issue.
+  - type: dropdown
+    id: target_module
+    attributes:
+      label: Target module
+      description: Only enabled modules can be selected (see `ai-qa/config/modules.json`).
+      options:
+        - Login
+    validations:
+      required: true
+  - type: textarea
+    id: feature_description
+    attributes:
+      label: Feature description
+      description: What behaviour is being delivered or verified, and for which user role?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance criteria
+      description: One testable criterion per line (a bullet list is fine). These become the requirements the manual tester verifies.
+      placeholder: |
+        - Given ... when ... then ...
+    validations:
+      required: true
+  - type: textarea
+    id: requirement_references
+    attributes:
+      label: Requirement document references
+      description: One per line. Allowed - repository paths under docs/, requirements/, ai-qa/requirements/, features/, pages/, step_definitions/ ; links to issues/comments/files of THIS repository. Other links are listed but never fetched.
+      placeholder: |
+        ai-qa/requirements/login-module.md
+    validations:
+      required: false
+  - type: textarea
+    id: flow_references
+    attributes:
+      label: Application flow references
+      description: One per line, same rules as above (user journeys, Figma exports stored in the repository, etc.).
+    validations:
+      required: false
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      description: Production is never available to this workflow.
+      options:
+        - QA
+    validations:
+      required: true
+  - type: textarea
+    id: testing_scope
+    attributes:
+      label: Testing scope
+      description: What is in scope and what is explicitly out of scope. The proof of concept is limited to five scenarios.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_deliverables
+    attributes:
+      label: Expected deliverables
+      value: |
+        - Requirement analysis and manual test cases
+        - Manual execution results with evidence
+        - Defect report (if any defect is found)
+        - Automation coverage mapping (and new or extended scripts only where coverage is missing)
+        - Independent quality review
+    validations:
+      required: true

@@ -1,0 +1,15 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/connectivity-output.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Claude connectivity structured output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["nonce", "claudeMdMarker", "instructionFirstLine", "skillName", "repositoryHasPackageJson"],
+  "properties": {
+    "nonce": { "type": "string", "maxLength": 64 },
+    "claudeMdMarker": { "type": "string", "maxLength": 200 },
+    "instructionFirstLine": { "type": "string", "maxLength": 300 },
+    "skillName": { "type": "string", "maxLength": 100 },
+    "repositoryHasPackageJson": { "type": "boolean" }
+  }
+}

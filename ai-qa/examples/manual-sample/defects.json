@@ -1,0 +1,38 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 1,
+    "runId": "100",
+    "commitSha": "0123456789abcdef",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "defects": [
+    {
+      "id": "DEF-001",
+      "title": "SAMPLE ONLY: no failure feedback for an unregistered identifier",
+      "severity": "HIGH",
+      "testCaseIds": [
+        "MTC-LOGIN-005"
+      ],
+      "requirementIds": [
+        "REQ-LOGIN-005"
+      ],
+      "stepsToReproduce": [
+        "Open the login page",
+        "Submit an unregistered identifier and a synthetic password"
+      ],
+      "expected": "A visible authentication failure message is displayed.",
+      "actual": "No message was displayed.",
+      "evidence": [
+        {
+          "type": "observation",
+          "observationIds": [
+            "OBS-015"
+          ]
+        }
+      ],
+      "status": "OPEN"
+    }
+  ]
+}

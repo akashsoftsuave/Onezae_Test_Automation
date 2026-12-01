@@ -1,0 +1,44 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/common.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Shared definitions",
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "issueNumber", "runId", "commitSha", "targetModule", "environment"],
+      "properties": {
+        "schemaVersion": { "const": "1.0.0" },
+        "issueNumber": { "type": "integer", "minimum": 1 },
+        "runId": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,40}$" },
+        "commitSha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+        "targetModule": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "environment": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    },
+    "requirementId": { "type": "string", "pattern": "^REQ-[A-Z0-9]+(-[A-Z0-9]+)*$" },
+    "acceptanceCriterionId": { "type": "string", "pattern": "^AC-[A-Z0-9]+(-[A-Z0-9]+)*$" },
+    "testCaseId": { "type": "string", "pattern": "^MTC-[A-Z0-9]+(-[A-Z0-9]+)*$" },
+    "defectId": { "type": "string", "pattern": "^DEF-[0-9]{3}$" },
+    "observationId": { "type": "string", "pattern": "^OBS-[0-9]{3,4}$" },
+    "locatorId": { "type": "string", "pattern": "^LOC-[0-9]{3}$" },
+    "testStatus": { "enum": ["PASS", "FAIL", "BLOCKED", "NOT_EXECUTED"] },
+    "priority": { "enum": ["P0", "P1", "P2", "P3"] },
+    "severity": { "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+    "relativePath": { "type": "string", "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\.\\.)[A-Za-z0-9._/-]+$", "maxLength": 200 },
+    "isoTime": { "type": "string", "format": "date-time" },
+    "shortText": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "longText": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["screenshot", "snapshot", "observation"] },
+        "path": { "$ref": "#/$defs/relativePath" },
+        "observationIds": { "type": "array", "items": { "$ref": "#/$defs/observationId" }, "maxItems": 20 },
+        "note": { "type": "string", "maxLength": 500 }
+      }
+    }
+  }
+}

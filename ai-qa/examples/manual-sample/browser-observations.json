@@ -1,0 +1,143 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 1,
+    "runId": "100",
+    "commitSha": "0123456789abcdef",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "browserMode": "playwright-mcp",
+  "observations": [
+    {
+      "id": "OBS-001",
+      "testCaseId": "MTC-LOGIN-001",
+      "auditSeq": 1,
+      "tool": "browser_navigate",
+      "pageUrl": "https://qa.example.test/login",
+      "pageTitle": "OneZae Admin",
+      "summary": "Opened the login page."
+    },
+    {
+      "id": "OBS-002",
+      "testCaseId": "MTC-LOGIN-001",
+      "auditSeq": 2,
+      "tool": "browser_click",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Performed the scenario action."
+    },
+    {
+      "id": "OBS-003",
+      "testCaseId": "MTC-LOGIN-001",
+      "auditSeq": 3,
+      "tool": "browser_snapshot",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Snapshot shows the resulting visible state.",
+      "snapshotFile": "snapshots/mtc-login-001.txt"
+    },
+    {
+      "id": "OBS-004",
+      "testCaseId": "MTC-LOGIN-002",
+      "auditSeq": 4,
+      "tool": "browser_navigate",
+      "pageUrl": "https://qa.example.test/login",
+      "pageTitle": "OneZae Admin",
+      "summary": "Opened the login page."
+    },
+    {
+      "id": "OBS-005",
+      "testCaseId": "MTC-LOGIN-002",
+      "auditSeq": 5,
+      "tool": "browser_click",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Performed the scenario action."
+    },
+    {
+      "id": "OBS-006",
+      "testCaseId": "MTC-LOGIN-002",
+      "auditSeq": 6,
+      "tool": "browser_snapshot",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Snapshot shows the resulting visible state.",
+      "snapshotFile": "snapshots/mtc-login-002.txt"
+    },
+    {
+      "id": "OBS-007",
+      "testCaseId": "MTC-LOGIN-003",
+      "auditSeq": 7,
+      "tool": "browser_navigate",
+      "pageUrl": "https://qa.example.test/login",
+      "pageTitle": "OneZae Admin",
+      "summary": "Opened the login page."
+    },
+    {
+      "id": "OBS-008",
+      "testCaseId": "MTC-LOGIN-003",
+      "auditSeq": 8,
+      "tool": "browser_click",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Performed the scenario action."
+    },
+    {
+      "id": "OBS-009",
+      "testCaseId": "MTC-LOGIN-003",
+      "auditSeq": 9,
+      "tool": "browser_snapshot",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Snapshot shows the resulting visible state.",
+      "snapshotFile": "snapshots/mtc-login-003.txt"
+    },
+    {
+      "id": "OBS-010",
+      "testCaseId": "MTC-LOGIN-004",
+      "auditSeq": 10,
+      "tool": "browser_navigate",
+      "pageUrl": "https://qa.example.test/login",
+      "pageTitle": "OneZae Admin",
+      "summary": "Opened the login page."
+    },
+    {
+      "id": "OBS-011",
+      "testCaseId": "MTC-LOGIN-004",
+      "auditSeq": 11,
+      "tool": "browser_click",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Performed the scenario action."
+    },
+    {
+      "id": "OBS-012",
+      "testCaseId": "MTC-LOGIN-004",
+      "auditSeq": 12,
+      "tool": "browser_snapshot",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Snapshot shows the resulting visible state.",
+      "snapshotFile": "snapshots/mtc-login-004.txt"
+    },
+    {
+      "id": "OBS-013",
+      "testCaseId": "MTC-LOGIN-005",
+      "auditSeq": 13,
+      "tool": "browser_navigate",
+      "pageUrl": "https://qa.example.test/login",
+      "pageTitle": "OneZae Admin",
+      "summary": "Opened the login page."
+    },
+    {
+      "id": "OBS-014",
+      "testCaseId": "MTC-LOGIN-005",
+      "auditSeq": 14,
+      "tool": "browser_click",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Performed the scenario action."
+    },
+    {
+      "id": "OBS-015",
+      "testCaseId": "MTC-LOGIN-005",
+      "auditSeq": 15,
+      "tool": "browser_snapshot",
+      "pageUrl": "https://qa.example.test/login",
+      "summary": "Snapshot shows the resulting visible state.",
+      "snapshotFile": "snapshots/mtc-login-005.txt"
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 1,
+    "runId": "100",
+    "commitSha": "0123456789abcdef",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "testPlan": {
+    "objective": "Verify the admin login behaviour in the QA environment.",
+    "scope": "Five Login scenarios from the issue.",
+    "approach": "Execute each scenario in a real browser; verify visible state through accessibility snapshots."
+  },
+  "testCases": [
+    {
+      "id": "MTC-LOGIN-001",
+      "title": "Login page displays the required controls",
+      "requirementIds": [
+        "REQ-LOGIN-001"
+      ],
+      "priority": "P1",
+      "type": "ui",
+      "preconditions": [
+        "The QA login page is reachable"
+      ],
+      "testData": [],
+      "steps": [
+        {
+          "n": 1,
+          "action": "Open the login page",
+          "expected": "The login page is displayed"
+        },
+        {
+          "n": 2,
+          "action": "Perform the scenario action",
+          "expected": "The documented outcome occurs"
+        }
+      ],
+      "expectedResult": "Behaviour matches the requirement: Login page displays the required controls.",
+      "automationCandidate": true
+    },
+    {
+      "id": "MTC-LOGIN-002",
+      "title": "Blank credentials are rejected with required-field validation",
+      "requirementIds": [
+        "REQ-LOGIN-002"
+      ],
+      "priority": "P1",
+      "type": "validation",
+      "preconditions": [
+        "The QA login page is reachable"
+      ],
+      "testData": [],
+      "steps": [
+        {
+          "n": 1,
+          "action": "Open the login page",
+          "expected": "The login page is displayed"
+        },
+        {
+          "n": 2,
+          "action": "Perform the scenario action",
+          "expected": "The documented outcome occurs"
+        }
+      ],
+      "expectedResult": "Behaviour matches the requirement: Blank credentials are rejected with required-field validation.",
+      "automationCandidate": true
+    },
+    {
+      "id": "MTC-LOGIN-003",
+      "title": "Valid QA credentials reach the dashboard",
+      "requirementIds": [
+        "REQ-LOGIN-003"
+      ],
+      "priority": "P1",
+      "type": "positive",
+      "preconditions": [
+        "The QA login page is reachable"
+      ],
+      "testData": [
+        {
+          "name": "Admin e-mail",
+          "kind": "secret-reference",
+          "secretName": "QA_ADMIN_EMAIL"
+        },
+        {
+          "name": "Admin password",
+          "kind": "secret-reference",
+          "secretName": "QA_ADMIN_PASSWORD"
+        }
+      ],
+      "steps": [
+        {
+          "n": 1,
+          "action": "Open the login page",
+          "expected": "The login page is displayed"
+        },
+        {
+          "n": 2,
+          "action": "Perform the scenario action",
+          "expected": "The documented outcome occurs"
+        }
+      ],
+      "expectedResult": "Behaviour matches the requirement: Valid QA credentials reach the dashboard.",
+      "automationCandidate": true
+    },
+    {
+      "id": "MTC-LOGIN-004",
+      "title": "Known user with an incorrect password is rejected",
+      "requirementIds": [
+        "REQ-LOGIN-004"
+      ],
+      "priority": "P1",
+      "type": "negative",
+      "preconditions": [
+        "The QA login page is reachable"
+      ],
+      "testData": [],
+      "steps": [
+        {
+          "n": 1,
+          "action": "Open the login page",
+          "expected": "The login page is displayed"
+        },
+        {
+          "n": 2,
+          "action": "Perform the scenario action",
+          "expected": "The documented outcome occurs"
+        }
+      ],
+      "expectedResult": "Behaviour matches the requirement: Known user with an incorrect password is rejected.",
+      "automationCandidate": true
+    },
+    {
+      "id": "MTC-LOGIN-005",
+      "title": "Unregistered identifier is rejected (SAMPLE: illustrative defect)",
+      "requirementIds": [
+        "REQ-LOGIN-005"
+      ],
+      "priority": "P1",
+      "type": "negative",
+      "preconditions": [
+        "The QA login page is reachable"
+      ],
+      "testData": [
+        {
+          "name": "Unregistered identifier",
+          "kind": "generated-synthetic",
+          "description": "unregistered-<random>@example.invalid"
+        }
+      ],
+      "steps": [
+        {
+          "n": 1,
+          "action": "Open the login page",
+          "expected": "The login page is displayed"
+        },
+        {
+          "n": 2,
+          "action": "Perform the scenario action",
+          "expected": "The documented outcome occurs"
+        }
+      ],
+      "expectedResult": "Behaviour matches the requirement: Unregistered identifier is rejected (SAMPLE: illustrative defect).",
+      "automationCandidate": true
+    }
+  ]
+}

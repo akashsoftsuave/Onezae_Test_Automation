@@ -1,0 +1,32 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/browser-observations.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "browser-observations.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "browserMode", "observations"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "browserMode": { "enum": ["playwright-mcp", "controlled-adapter"] },
+    "observations": {
+      "type": "array",
+      "maxItems": 300,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "testCaseId", "auditSeq", "tool", "pageUrl", "summary"],
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/observationId" },
+          "testCaseId": { "$ref": "common.schema.json#/$defs/testCaseId" },
+          "auditSeq": { "type": "integer", "minimum": 1 },
+          "tool": { "type": "string", "pattern": "^browser_[a-z_]+$" },
+          "pageUrl": { "type": "string", "maxLength": 300 },
+          "pageTitle": { "type": "string", "maxLength": 200 },
+          "summary": { "$ref": "common.schema.json#/$defs/longText" },
+          "snapshotFile": { "$ref": "common.schema.json#/$defs/relativePath" },
+          "screenshotFile": { "$ref": "common.schema.json#/$defs/relativePath" }
+        }
+      }
+    }
+  }
+}

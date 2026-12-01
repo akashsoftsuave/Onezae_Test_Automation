@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 1,
+    "runId": "100",
+    "commitSha": "0123456789abcdef",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "locators": [
+    {
+      "id": "LOC-001",
+      "page": "AdminLoginPage",
+      "element": "Email/Username input",
+      "strategy": "label",
+      "expression": "getByLabel('Email/Username*', { exact: true })",
+      "accessibleRole": "textbox",
+      "accessibleName": "Email/Username*",
+      "verifiedByObservationId": "OBS-003",
+      "stability": "stable",
+      "existingPageObjectProperty": "emailUsernameInput"
+    },
+    {
+      "id": "LOC-002",
+      "page": "AdminLoginPage",
+      "element": "Log In button",
+      "strategy": "role",
+      "expression": "getByRole('button', { name: 'Log In', exact: true })",
+      "accessibleRole": "button",
+      "accessibleName": "Log In",
+      "verifiedByObservationId": "OBS-003",
+      "stability": "stable",
+      "existingPageObjectProperty": "logInButton"
+    }
+  ]
+}

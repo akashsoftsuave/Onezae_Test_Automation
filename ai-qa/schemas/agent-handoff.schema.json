@@ -1,0 +1,19 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/agent-handoff.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "agent-handoff.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "fromAgent", "toAgent", "status", "summary", "outputs", "openQuestions", "blockers"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "fromAgent": { "enum": ["manual-testing-agent", "automation-generation-agent", "review-agent"] },
+    "toAgent": { "enum": ["automation-generation-agent", "review-agent", "publisher"] },
+    "status": { "enum": ["READY", "PARTIAL", "BLOCKED"] },
+    "summary": { "$ref": "common.schema.json#/$defs/longText" },
+    "outputs": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/relativePath" }, "maxItems": 40 },
+    "openQuestions": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/shortText" }, "maxItems": 20 },
+    "blockers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/shortText" }, "maxItems": 20 },
+    "nextStepInstructions": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/shortText" }, "maxItems": 20 }
+  }
+}

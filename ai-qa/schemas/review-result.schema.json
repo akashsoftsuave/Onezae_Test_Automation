@@ -1,0 +1,66 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/review-result.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "review-result.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "status", "summary", "checks", "findings", "requirementCoverage"],
+  "properties": {
+    "meta": { "$ref": "common.schema.json#/$defs/meta" },
+    "status": { "enum": ["APPROVED", "CHANGES_REQUIRED", "BLOCKED"] },
+    "summary": { "$ref": "common.schema.json#/$defs/longText" },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "result", "evidence"],
+        "properties": {
+          "id": {
+            "enum": [
+              "REQUIREMENT_COVERAGE", "MANUAL_EXECUTION_EVIDENCE", "TRACEABILITY", "SKILL_COMPLIANCE", "PAGE_OBJECT_QUALITY",
+              "STEP_DEFINITION_QUALITY", "BDD_CORRECTNESS", "DUPLICATE_TESTS", "ASSERTION_QUALITY", "SECURITY_COMPLIANCE", "ARTIFACT_INTEGRITY"
+            ]
+          },
+          "name": { "$ref": "common.schema.json#/$defs/shortText" },
+          "result": { "enum": ["PASS", "FAIL", "NOT_APPLICABLE"] },
+          "evidence": { "$ref": "common.schema.json#/$defs/longText" }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "kind", "file", "issue", "impact", "fix", "preExisting"],
+        "properties": {
+          "severity": { "enum": ["BLOCKER", "HIGH", "MEDIUM", "LOW"] },
+          "kind": { "enum": ["AUTOMATION_QUALITY", "APPLICATION_DEFECT", "PROCESS", "SECURITY", "ARTIFACT"] },
+          "file": { "type": "string", "maxLength": 200 },
+          "line": { "type": "integer", "minimum": 1 },
+          "issue": { "$ref": "common.schema.json#/$defs/longText" },
+          "impact": { "$ref": "common.schema.json#/$defs/shortText" },
+          "fix": { "$ref": "common.schema.json#/$defs/shortText" },
+          "preExisting": { "type": "boolean" }
+        }
+      }
+    },
+    "requirementCoverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requirementId", "covered", "note"],
+        "properties": {
+          "requirementId": { "$ref": "common.schema.json#/$defs/requirementId" },
+          "covered": { "type": "boolean" },
+          "note": { "type": "string", "maxLength": 500 }
+        }
+      }
+    },
+    "applicationDefectsAcknowledged": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/defectId" } }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$id": "https://onezae.local/ai-qa/schemas/preflight-report.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "preflight-report.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "overall", "checks", "blockers"],
+  "properties": {
+    "kind": { "enum": ["environment", "browser", "claude"] },
+    "overall": { "enum": ["PASS", "FAIL", "PENDING_CONFIGURATION"] },
+    "generatedAt": { "type": "string" },
+    "target": { "type": "string", "maxLength": 300 },
+    "browserMode": { "enum": ["playwright-mcp", "controlled-adapter", "none"] },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "detail"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 100 },
+          "status": { "enum": ["PASS", "FAIL", "WARN", "SKIPPED", "PENDING_CONFIGURATION"] },
+          "detail": { "type": "string", "maxLength": 600 }
+        }
+      }
+    },
+    "blockers": { "type": "array", "items": { "type": "string", "maxLength": 600 } }
+  }
+}

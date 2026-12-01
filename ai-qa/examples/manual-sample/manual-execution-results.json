@@ -1,0 +1,195 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 1,
+    "runId": "100",
+    "commitSha": "0123456789abcdef",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "executions": [
+    {
+      "testCaseId": "MTC-LOGIN-001",
+      "status": "PASS",
+      "startedAt": "2026-01-01T00:00:00.000Z",
+      "finishedAt": "2026-01-01T00:01:00.000Z",
+      "expectedResult": "Behaviour matches the requirement: Login page displays the required controls.",
+      "actualResult": "The observed behaviour matched the requirement.",
+      "steps": [
+        {
+          "n": 1,
+          "actual": "The login page was displayed.",
+          "status": "PASS"
+        },
+        {
+          "n": 2,
+          "actual": "The documented outcome occurred.",
+          "status": "PASS"
+        }
+      ],
+      "evidence": [
+        {
+          "type": "observation",
+          "observationIds": [
+            "OBS-001",
+            "OBS-003"
+          ]
+        },
+        {
+          "type": "screenshot",
+          "path": "screenshots/mtc-login-001.png"
+        },
+        {
+          "type": "snapshot",
+          "path": "snapshots/mtc-login-001.txt"
+        }
+      ],
+      "defectIds": []
+    },
+    {
+      "testCaseId": "MTC-LOGIN-002",
+      "status": "PASS",
+      "startedAt": "2026-01-01T00:00:00.000Z",
+      "finishedAt": "2026-01-01T00:01:00.000Z",
+      "expectedResult": "Behaviour matches the requirement: Blank credentials are rejected with required-field validation.",
+      "actualResult": "The observed behaviour matched the requirement.",
+      "steps": [
+        {
+          "n": 1,
+          "actual": "The login page was displayed.",
+          "status": "PASS"
+        },
+        {
+          "n": 2,
+          "actual": "The documented outcome occurred.",
+          "status": "PASS"
+        }
+      ],
+      "evidence": [
+        {
+          "type": "observation",
+          "observationIds": [
+            "OBS-004",
+            "OBS-006"
+          ]
+        },
+        {
+          "type": "snapshot",
+          "path": "snapshots/mtc-login-002.txt"
+        }
+      ],
+      "defectIds": []
+    },
+    {
+      "testCaseId": "MTC-LOGIN-003",
+      "status": "PASS",
+      "startedAt": "2026-01-01T00:00:00.000Z",
+      "finishedAt": "2026-01-01T00:01:00.000Z",
+      "expectedResult": "Behaviour matches the requirement: Valid QA credentials reach the dashboard.",
+      "actualResult": "The observed behaviour matched the requirement.",
+      "steps": [
+        {
+          "n": 1,
+          "actual": "The login page was displayed.",
+          "status": "PASS"
+        },
+        {
+          "n": 2,
+          "actual": "The documented outcome occurred.",
+          "status": "PASS"
+        }
+      ],
+      "evidence": [
+        {
+          "type": "observation",
+          "observationIds": [
+            "OBS-007",
+            "OBS-009"
+          ]
+        },
+        {
+          "type": "snapshot",
+          "path": "snapshots/mtc-login-003.txt"
+        }
+      ],
+      "defectIds": []
+    },
+    {
+      "testCaseId": "MTC-LOGIN-004",
+      "status": "PASS",
+      "startedAt": "2026-01-01T00:00:00.000Z",
+      "finishedAt": "2026-01-01T00:01:00.000Z",
+      "expectedResult": "Behaviour matches the requirement: Known user with an incorrect password is rejected.",
+      "actualResult": "The observed behaviour matched the requirement.",
+      "steps": [
+        {
+          "n": 1,
+          "actual": "The login page was displayed.",
+          "status": "PASS"
+        },
+        {
+          "n": 2,
+          "actual": "The documented outcome occurred.",
+          "status": "PASS"
+        }
+      ],
+      "evidence": [
+        {
+          "type": "observation",
+          "observationIds": [
+            "OBS-010",
+            "OBS-012"
+          ]
+        },
+        {
+          "type": "snapshot",
+          "path": "snapshots/mtc-login-004.txt"
+        }
+      ],
+      "defectIds": []
+    },
+    {
+      "testCaseId": "MTC-LOGIN-005",
+      "status": "FAIL",
+      "startedAt": "2026-01-01T00:00:00.000Z",
+      "finishedAt": "2026-01-01T00:01:00.000Z",
+      "expectedResult": "Behaviour matches the requirement: Unregistered identifier is rejected (SAMPLE: illustrative defect).",
+      "actualResult": "No failure message was displayed after submitting the unregistered identifier.",
+      "steps": [
+        {
+          "n": 1,
+          "actual": "The login page was displayed.",
+          "status": "PASS"
+        },
+        {
+          "n": 2,
+          "actual": "No visible failure feedback appeared.",
+          "status": "FAIL"
+        }
+      ],
+      "evidence": [
+        {
+          "type": "observation",
+          "observationIds": [
+            "OBS-013",
+            "OBS-015"
+          ]
+        },
+        {
+          "type": "snapshot",
+          "path": "snapshots/mtc-login-005.txt"
+        }
+      ],
+      "defectIds": [
+        "DEF-001"
+      ]
+    }
+  ],
+  "summary": {
+    "total": 5,
+    "pass": 4,
+    "fail": 1,
+    "blocked": 0,
+    "notExecuted": 0
+  }
+}
