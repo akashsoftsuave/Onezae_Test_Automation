@@ -38,3 +38,15 @@ Start with the **sticky comment** on the issue (blockers are listed there) and t
   beginning of the selected span; artifacts of earlier runs remain downloadable until retention expires.
 * A failed later stage never deletes earlier artifacts: each stage uploads with `if: always()`.
 * To stop a runaway run: cancel it in the Actions UI (jobs are cancel-safe; the per-issue concurrency group then releases).
+
+## `sh: 1: playwright: not found` in the existing pipeline
+
+Cause (reproduced with npm 10.9.2, the npm bundled with Node 22): the AI QA tooling `@playwright/mcp` depends on an **alpha** Playwright. When that copy was hoisted to the root as a *dev-only* package it claimed the `playwright` bin name; `npm ci --omit=dev` then omitted it **and did not link `@playwright/test`'s own CLI**, so `npx playwright` found nothing (exit 127). A full `npm ci` hid the problem.
+
+Fix: `package.json` → `overrides` pins MCP's `playwright`/`playwright-core` to the exact version `@playwright/test` uses, so the whole tree has **one** Playwright, hoisted as a production package. The existing workflow also runs `npx --no-install playwright --version` before `npx --no-install playwright install --with-deps chromium`, so the browser revision always matches the tests and a missing CLI fails loudly instead of downloading a different Playwright.
+
+When you upgrade `@playwright/test`, change the two override versions to the same number (`ai-qa/tests/ci-workflow.test.js` fails otherwise). To check a clean install the way CI does it: `npx -y npm@10 ci --omit=dev && npx --no-install playwright --version`.
+
+## GitHub Pages job skipped
+
+The deploy job runs only when the workflow ref is the default branch (`github.ref == refs/heads/<default_branch>`), the run was not cancelled and the test job was not skipped. A run started with *Run workflow* on any other branch therefore never deploys; the run summary now states `GitHub Pages | NOT deployed: <ref> is not the default branch`. The deploy decision no longer reads a job output, and `deploy-pages` can only publish the `github-pages` artifact, which is uploaded solely after the sanitise-and-verify step succeeded.

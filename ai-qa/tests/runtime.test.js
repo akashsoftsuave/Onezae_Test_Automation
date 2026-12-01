@@ -301,7 +301,8 @@ test('CLAUDE.md wires the existing Copilot instructions and skills into Claude',
 });
 
 test('agents and skills: valid front-matter and the mandatory reading is referenced', () => {
-  const front = (file) => { const m = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(file, 'utf8')); assert.ok(m, `${file} has front-matter`); return Object.fromEntries(m[1].split('\n').map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()])); };
+  // Line-ending tolerant: with core.autocrlf the working tree is CRLF, a Linux checkout is LF.
+  const front = (file) => { const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(file, 'utf8')); assert.ok(m, `${file} has front-matter`); return Object.fromEntries(m[1].split(/\r?\n/).map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()])); };
   for (const agent of ['manual-testing-agent', 'automation-generation-agent', 'review-agent']) {
     const f = front(path.join(REPO_ROOT, '.claude', 'agents', `${agent}.md`));
     assert.equal(f.name, agent);

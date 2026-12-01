@@ -53,8 +53,12 @@ test('deploy: only from the default branch, still after failed tests, never afte
   assert.equal(deploy.needs, 'automation-tests');
   assert.match(deploy.if, /!cancelled\(\)/);
   assert.match(deploy.if, /github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
-  assert.match(deploy.if, /needs\.automation-tests\.outputs\.report_ready == 'true'/);
+  assert.match(deploy.if, /needs\.automation-tests\.result != 'skipped'/);
+  assert.ok(!/\.outputs\./.test(deploy.if), 'the deploy decision does not depend on job outputs of a job that may have failed');
   assert.ok(!/success\(\)/.test(deploy.if), 'a failed test job must not suppress publication of its (sanitised) report');
+  // The Pages artifact only exists when the sanitise+verify step succeeded, so deploy-pages cannot publish anything else.
+  const uploadPages = tests.steps.find((s) => (s.uses || '').startsWith('actions/upload-pages-artifact'));
+  assert.match(uploadPages.if, /steps\.publish-report\.outputs\.report_ready == 'true'/);
 });
 
 // ------------------------------------------------------------------ status accuracy
@@ -245,4 +249,46 @@ test('real run: a failing scenario with a screenshot is published WITHOUT the sc
     assert.ok(!html.includes(origin), 'the QA origin is not published');
   }
   assert.ok(!fs.readdirSync(path.join(proj.dir, '_site'), { recursive: true }).some((f) => /\.(webm|mp4)$/.test(f)));
+});
+
+// ------------------------------------------------------------------ Playwright CLI resolution (regression: `playwright: not found`)
+const lock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8')).packages;
+const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+
+test('dependency tree: exactly one Playwright version, owned by the framework, hoisted as a production package', () => {
+  const playwrightEntries = Object.entries(lock).filter(([key]) => /(^|\/)(playwright|playwright-core)$/.test(key));
+  const versions = new Set(playwrightEntries.map(([, v]) => v.version));
+  assert.equal(versions.size, 1, `all playwright/playwright-core copies must be one version, found: ${[...versions].join(', ')}`);
+  const testVersion = lock['node_modules/@playwright/test'].version;
+  assert.deepEqual([...versions], [testVersion], 'and it must be the version @playwright/test was built for (browser revision match)');
+  for (const key of ['node_modules/playwright', 'node_modules/playwright-core', 'node_modules/@playwright/test']) {
+    assert.ok(lock[key], `${key} is hoisted to the root`);
+    assert.notEqual(lock[key].dev, true, `${key} must not be dev-only: a dev-only owner of the "playwright" bin name makes npm skip the CLI link under --omit=dev`);
+  }
+  assert.equal(lock['node_modules/@playwright/mcp'].dev, true, 'MCP stays a dev-only tool');
+  assert.ok(!Object.keys(lock).some((k) => /node_modules\/@playwright\/mcp\/node_modules\/playwright/.test(k)), 'MCP has no private (alpha) Playwright copy');
+});
+
+test('dependency tree: package.json pins MCP onto the framework Playwright and keeps the runtime dependencies untouched', () => {
+  const testVersion = lock['node_modules/@playwright/test'].version;
+  assert.deepEqual(pkg.overrides, { '@playwright/mcp': { playwright: testVersion, 'playwright-core': testVersion } });
+  assert.deepEqual(Object.keys(pkg.dependencies).sort(), ['@cucumber/cucumber', '@playwright/test', 'dotenv', 'multiple-cucumber-html-reporter']);
+  assert.ok(!('playwright' in (pkg.devDependencies || {})) && !('playwright-core' in (pkg.devDependencies || {})));
+  // Lock and manifest agree on the AI QA tooling being development-only.
+  for (const name of ['@playwright/mcp', '@modelcontextprotocol/sdk', 'ajv', 'ajv-formats', 'zod']) assert.ok(pkg.devDependencies[name], name);
+});
+
+test('workflow: the browser install uses the framework CLI, prints its version and can never fetch another Playwright', () => {
+  const install = stepOf(tests, 'Install Playwright Chromium').run;
+  assert.match(install, /npx --no-install playwright --version/);
+  assert.match(install, /npx --no-install playwright install --with-deps chromium/);
+  assert.ok(!/npx playwright install/.test(install.replace(/#.*\n/g, '')), 'no bare npx call that could download a different version');
+});
+
+test('workflow: the run summary states whether Pages is eligible, so a skipped deploy is explainable', () => {
+  const summary = stepOf(tests, 'Print test summary');
+  assert.equal(summary.env.REF, '${{ github.ref }}');
+  assert.equal(summary.env.DEFAULT_BRANCH, '${{ github.event.repository.default_branch }}');
+  assert.match(summary.run, /GitHub Pages \| \$\{PAGES\}/);
+  assert.match(summary.run, /NOT deployed: \$\{REF\} is not the default branch/);
 });
