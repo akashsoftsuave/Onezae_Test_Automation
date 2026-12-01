@@ -1,0 +1,109 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 3,
+    "runId": "46619169750",
+    "commitSha": "c0b0c34623fc6bfe88dc804c9533d07e5b82d476",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "stage": "automation",
+  "rows": [
+    {
+      "requirementId": "REQ-LOGIN-001",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-001-1"
+      ],
+      "testCaseId": "MTC-LOGIN-001",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "COVERED",
+        "featureFile": "features/AdminLogin.feature",
+        "scenarioName": "Display the required login controls",
+        "tags": [
+          "@Regression",
+          "@LOGIN-001",
+          "@Login"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-LOGIN-002",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-002-1"
+      ],
+      "testCaseId": "MTC-LOGIN-002",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "COVERED",
+        "featureFile": "features/AdminLogin.feature",
+        "scenarioName": "Reject blank credentials with visible validation",
+        "tags": [
+          "@SupplementalUsability",
+          "@LOGIN-002"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-LOGIN-003",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-003-1"
+      ],
+      "testCaseId": "MTC-LOGIN-003",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "COVERED",
+        "featureFile": "features/AdminLogin.feature",
+        "scenarioName": "Authenticate with a valid QA email and password",
+        "tags": [
+          "@Regression",
+          "@LOGIN-003",
+          "@Login",
+          "@SensitiveArtifacts"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-LOGIN-004",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-004-1"
+      ],
+      "testCaseId": "MTC-LOGIN-004",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "COVERED",
+        "featureFile": "features/AdminLogin.feature",
+        "scenarioName": "Reject a known QA email or username with an incorrect password",
+        "tags": [
+          "@Regression",
+          "@LOGIN-004",
+          "@Login",
+          "@SensitiveArtifacts"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-LOGIN-005",
+      "acceptanceCriterionIds": [
+        "AC-LOGIN-005-1"
+      ],
+      "testCaseId": "MTC-LOGIN-005",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "COVERED",
+        "featureFile": "features/AdminLogin.feature",
+        "scenarioName": "Reject an unregistered synthetic identifier",
+        "tags": [
+          "@Regression",
+          "@LOGIN-005",
+          "@Login"
+        ]
+      }
+    }
+  ]
+}

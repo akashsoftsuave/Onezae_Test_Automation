@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 3,
+    "runId": "46619169750",
+    "commitSha": "c0b0c34623fc6bfe88dc804c9533d07e5b82d476",
+    "targetModule": "Login",
+    "environment": "QA"
+  },
+  "finalStatus": "PASSED",
+  "attempts": [
+    {
+      "n": 0,
+      "command": "node support/run-tests-with-report.js features/AdminLogin.feature --tags @LOGIN-001 or @LOGIN-002 or @LOGIN-003 or @LOGIN-004 or @LOGIN-005",
+      "exitCode": 0,
+      "totals": {
+        "scenarios": 5,
+        "passed": 5,
+        "failed": 0,
+        "undefined": 0,
+        "skipped": 0
+      },
+      "failures": []
+    }
+  ],
+  "corrections": {
+    "used": 0,
+    "max": 2
+  },
+  "notes": []
+}
