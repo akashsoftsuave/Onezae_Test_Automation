@@ -25,12 +25,15 @@ const stepOf = (job, id) => job.steps.find((s) => s.id === id || s.name === id);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aiqa-ci-'));
 
 // ------------------------------------------------------------------ triggers
-test('triggers: push runs only on the default branch; manual dispatch is preserved', () => {
+test('triggers: push and manual dispatch only; publishing stays default-branch-only whatever the push filter is', () => {
   assert.deepEqual(Object.keys(wf.on).sort(), ['push', 'workflow_dispatch']);
-  assert.deepEqual(wf.on.push.branches, ['main']);
-  assert.ok(!text.includes("'**'"), 'no wildcard branch trigger');
-  const head = path.join(REPO_ROOT, '.git', 'refs', 'remotes', 'origin', 'HEAD');
-  if (fs.existsSync(head)) assert.equal(fs.readFileSync(head, 'utf8').trim(), `ref: refs/remotes/origin/${wf.on.push.branches[0]}`, 'the branch filter matches the remote default branch');
+  // The team widened the push filter to every branch (b5d4b76). That is acceptable ONLY because the
+  // Pages deploy job is gated on the default branch and the tests job has no Pages/OIDC permission.
+  assert.ok(Array.isArray(wf.on.push.branches) && wf.on.push.branches.length > 0, 'push has an explicit branch filter');
+  const gate = String(deploy.if);
+  assert.match(gate, /github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/, 'deploy is gated on the default branch');
+  assert.equal(tests.permissions.pages, undefined, 'the job that runs on every branch cannot publish Pages');
+  assert.equal(tests.permissions['id-token'], undefined, 'the job that runs on every branch has no OIDC token');
 });
 
 // ------------------------------------------------------------------ permissions / separation
