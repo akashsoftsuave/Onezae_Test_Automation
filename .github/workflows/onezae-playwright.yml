@@ -1,5 +1,8 @@
 name: OneZae Automation Pipeline
 
+# Automatic runs are limited to the repository's default branch (verified: origin/HEAD -> main).
+# Any other branch can still be run on demand with workflow_dispatch (tests only: Pages is deployed from the
+# default branch only). GitHub Pages sites are public by default, so only a sanitised report is ever published.
 on:
   push:
     branches:
@@ -7,24 +10,32 @@ on:
 
   workflow_dispatch:
 
+# Least privilege by default. Pages permissions exist only on the deploy job below.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# One run at a time (the tests mutate shared QA data); queued runs wait instead of cancelling a running one.
 concurrency:
   group: "onezae-pages"
   cancel-in-progress: false
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # Job 1: run the automation. Holds the QA credentials, has NO Pages permission
+  # and NO deployment environment.
+  # ---------------------------------------------------------------------------
   automation-tests:
     name: Playwright Cucumber Tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+
+    outputs:
+      report_ready: ${{ steps.publish-report.outputs.report_ready }}
+      tests_outcome: ${{ steps.run-tests.outcome }}
+      application_reachable: ${{ steps.availability.outputs.reachable }}
 
     env:
       CI: true
@@ -33,6 +44,12 @@ jobs:
       BASE_URL: ${{ secrets.BASE_URL }}
       QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
       QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+      QA_RIDER_PHONE: ${{ secrets.QA_RIDER_PHONE }}
+      QA_RIDER_OTP: ${{ secrets.QA_RIDER_OTP }}
+      QA_DRIVER_PHONE: ${{ secrets.QA_DRIVER_PHONE }}
+      QA_DRIVER_OTP: ${{ secrets.QA_DRIVER_OTP }}
+      ONEZAE_API_BASE_URL: ${{ vars.ONEZAE_API_BASE_URL }}
+      ONEZAE_ADMIN_URL: ${{ vars.ONEZAE_ADMIN_URL }}
 
       # Variables
       BROWSER: ${{ vars.BROWSER }}
@@ -42,14 +59,33 @@ jobs:
       VIDEO_PATH: ${{ vars.VIDEO_PATH }}
       ADMIN_LANDING_PATH: ${{ vars.ADMIN_LANDING_PATH }}
       LOGIN_NAVIGATION_TIMEOUT_MS: ${{ vars.LOGIN_NAVIGATION_TIMEOUT_MS }}
+      RIDE_PICKUP_LAT: ${{ vars.RIDE_PICKUP_LAT }}
+      RIDE_PICKUP_LNG: ${{ vars.RIDE_PICKUP_LNG }}
+      RIDE_DROPOFF_LAT: ${{ vars.RIDE_DROPOFF_LAT }}
+      RIDE_DROPOFF_LNG: ${{ vars.RIDE_DROPOFF_LNG }}
+      RIDE_PICKUP_ADDRESS_ID: ${{ vars.RIDE_PICKUP_ADDRESS_ID }}
+      RIDE_DROPOFF_ADDRESS_ID: ${{ vars.RIDE_DROPOFF_ADDRESS_ID }}
+      RIDE_VEHICLE_TYPE_ID: ${{ vars.RIDE_VEHICLE_TYPE_ID }}
+      RIDE_MIN_DISTANCE_METERS: ${{ vars.RIDE_MIN_DISTANCE_METERS }}
+      RIDE_ADDRESS_MATCH_RADIUS_METERS: ${{ vars.RIDE_ADDRESS_MATCH_RADIUS_METERS }}
+      RIDE_ADDRESS_CITY: ${{ vars.RIDE_ADDRESS_CITY }}
+      RIDE_ADDRESS_STATE: ${{ vars.RIDE_ADDRESS_STATE }}
+      RIDE_ADDRESS_PINCODE: ${{ vars.RIDE_ADDRESS_PINCODE }}
+      ACTIVE_RIDES_POLL_TIMEOUT_MS: ${{ vars.ACTIVE_RIDES_POLL_TIMEOUT_MS }}
+      ACTIVE_RIDES_POLL_INTERVAL_MS: ${{ vars.ACTIVE_RIDES_POLL_INTERVAL_MS }}
+      DISPATCH_OFFER_TIMEOUT_MS: ${{ vars.DISPATCH_OFFER_TIMEOUT_MS }}
+      DISPATCH_OFFER_POLL_INTERVAL_MS: ${{ vars.DISPATCH_OFFER_POLL_INTERVAL_MS }}
+      DRIVER_ACTIVE_RIDE_TIMEOUT_MS: ${{ vars.DRIVER_ACTIVE_RIDE_TIMEOUT_MS }}
 
     steps:
 
       # -------------------------------------------------
-      # 1. Checkout
+      # 1. Checkout (no persisted token: nothing here pushes)
       # -------------------------------------------------
       - name: Checkout source code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # -------------------------------------------------
       # 2. Node
@@ -61,10 +97,11 @@ jobs:
           cache: npm
 
       # -------------------------------------------------
-      # 3. Dependencies
+      # 3. Dependencies (runtime dependencies only: the
+      #    tooling-only devDependencies are not needed here)
       # -------------------------------------------------
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --omit=dev
 
       # -------------------------------------------------
       # 4. Playwright browser
@@ -79,54 +116,64 @@ jobs:
         run: npm run test:dry-run
 
       # -------------------------------------------------
-      # 6. Check application availability
+      # 6. Check application availability. The tests only run when
+      #    the application answers (HTTP 2xx/3xx on /login); otherwise this
+      #    step fails the job, so the run is red and no test is started.
       # -------------------------------------------------
       - name: Check OneZae application availability
-        continue-on-error: true
+        id: availability
         shell: bash
         run: |
           echo "=========================================="
           echo "Checking OneZae application"
           echo "=========================================="
 
-          HTTP_STATUS=$(curl \
-            -L \
-            -s \
-            -o /dev/null \
-            -w "%{http_code}" \
-            --connect-timeout 10 \
-            --max-time 30 \
-            "${BASE_URL}/login" || echo "000")
+          echo "reachable=false" >> "$GITHUB_OUTPUT"
 
-          echo "HTTP Status: ${HTTP_STATUS}"
+          if [ -z "${BASE_URL}" ]; then
+            echo "::error::BASE_URL is not configured; the automation tests were not started."
+            exit 1
+          fi
 
-          if [ "${HTTP_STATUS}" = "000" ]; then
-            echo "Application is unreachable."
-          elif [ "${HTTP_STATUS}" -ge 200 ] && [ "${HTTP_STATUS}" -lt 400 ]; then
+          HTTP_STATUS="000"
+          for ATTEMPT in 1 2 3; do
+            HTTP_STATUS=$(curl \
+              -L \
+              -s \
+              -o /dev/null \
+              -w "%{http_code}" \
+              --connect-timeout 10 \
+              --max-time 30 \
+              "${BASE_URL}/login" || true)
+            [[ "${HTTP_STATUS}" =~ ^[0-9]{3}$ ]] || HTTP_STATUS="000"
+
+            echo "Attempt ${ATTEMPT}: HTTP Status ${HTTP_STATUS}"
+
+            if [ "${HTTP_STATUS}" -ge 200 ] && [ "${HTTP_STATUS}" -lt 400 ]; then
+              break
+            fi
+            [ "${ATTEMPT}" -lt 3 ] && sleep 10
+          done
+
+          if [ "${HTTP_STATUS}" -ge 200 ] && [ "${HTTP_STATUS}" -lt 400 ]; then
             echo "Application is reachable."
+            echo "reachable=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Application returned HTTP ${HTTP_STATUS}."
+            echo "::error::The application is unreachable (HTTP ${HTTP_STATUS}); the automation tests were not started."
+            exit 1
           fi
 
       # -------------------------------------------------
-      # 7. Run automation
-      # Keep going even if tests fail so report can publish
+      # 7. Run automation. A failing test fails this step and therefore the
+      #    job and the workflow; the steps below use `if: always()` so the
+      #    sanitised report is still produced and kept.
       # -------------------------------------------------
       - name: Run OneZae automation tests
         id: run-tests
-        continue-on-error: true
         run: npm test
 
       # -------------------------------------------------
-      # 8. Generate report
-      # -------------------------------------------------
-      - name: Generate automation report
-        if: always()
-        continue-on-error: true
-        run: npm run report
-
-      # -------------------------------------------------
-      # 9. Debug generated report files
+      # 8. Debug generated report files (names only)
       # -------------------------------------------------
       - name: Show generated report files
         if: always()
@@ -143,155 +190,140 @@ jobs:
           fi
 
       # -------------------------------------------------
-      # 10. Prepare HTML report for GitHub Pages
+      # 9. Sanitise the report and build the publishable site.
+      #    Failure screenshots, videos, HTML attachments, e-mail addresses,
+      #    phone numbers, tokens, credentials and QA URLs are removed from a COPY of
+      #    the Cucumber JSON, the HTML report is regenerated from that copy with the
+      #    existing support/report.js, and the result is verified. The raw
+      #    reports/, screenshots/ and videos/ are never published.
       # -------------------------------------------------
-      - name: Prepare HTML report site
+      - name: Sanitise report and prepare HTML report site
+        id: publish-report
         if: always()
         shell: bash
+        env:
+          REACHABLE: ${{ steps.availability.outputs.reachable }}
         run: |
-          rm -rf _site
-          mkdir -p _site
-
-          echo "Searching for generated HTML report..."
-
-          REPORT_FILE=$(find reports -type f -name "index.html" 2>/dev/null | head -n 1)
-
-          if [ -z "$REPORT_FILE" ]; then
-            REPORT_FILE=$(find reports -type f -name "*.html" 2>/dev/null | head -n 1)
-          fi
-
-          if [ -n "$REPORT_FILE" ]; then
-
-            echo "HTML report found:"
-            echo "$REPORT_FILE"
-
-            REPORT_DIR=$(dirname "$REPORT_FILE")
-
-            echo "Copying report directory:"
-            echo "$REPORT_DIR"
-
-            cp -R "$REPORT_DIR"/. _site/
-
-            if [ ! -f "_site/index.html" ]; then
-              cp "$REPORT_FILE" "_site/index.html"
-            fi
-
-            echo ""
-            echo "Published files:"
-            find _site -maxdepth 4 -type f -print
-
+          if [ "${REACHABLE}" != "true" ]; then
+            NOTE="The application was unreachable, so the automation tests were not executed."
           else
-
-            echo "WARNING: No HTML report was generated."
-
-            cat > _site/index.html <<'EOF'
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <meta charset="UTF-8">
-            <title>OneZae Automation Report</title>
-          </head>
-          <body>
-            <h1>OneZae Automation Report</h1>
-            <p>No HTML automation report was generated by the test framework.</p>
-            <p>Check the GitHub Actions logs for the Generate automation report step.</p>
-          </body>
-          </html>
-          EOF
-
+            NOTE="No HTML automation report was generated by the test framework."
           fi
 
+          node .github/scripts/report-safety.js publish \
+            --report reports/cucumber-report.json \
+            --stage sanitized \
+            --site _site \
+            --note "${NOTE}"
+
+          echo "report_ready=true" >> "$GITHUB_OUTPUT"
+
       # -------------------------------------------------
-      # 11. Keep normal downloadable artifact as backup
+      # 10. Downloadable artifact: SANITISED report only
+      #     (14-day retention, as before).
       # -------------------------------------------------
-      - name: Upload raw automation artifacts
-        if: always()
+      - name: Upload sanitised automation artifacts
+        if: always() && steps.publish-report.outputs.report_ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: onezae-automation-artifacts-${{ github.run_number }}
-          path: |
-            reports/
-            test-results/
-            screenshots/
-            videos/
+          path: sanitized/
           if-no-files-found: warn
           retention-days: 14
 
       # -------------------------------------------------
-      # 12. Configure GitHub Pages
+      # 10b. Optional: raw failure screenshots/videos for debugging. They cannot be
+      #      sanitised, so they are OFF unless the repository variable
+      #      UPLOAD_FAILURE_MEDIA is set to 'true' (same 14-day retention). They are
+      #      never published to Pages.
       # -------------------------------------------------
-      - name: Configure GitHub Pages
-        if: always()
-        uses: actions/configure-pages@v5
+      - name: Upload failure screenshots and videos (opt-in)
+        if: always() && vars.UPLOAD_FAILURE_MEDIA == 'true' && steps.run-tests.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: onezae-failure-media-${{ github.run_number }}
+          path: |
+            screenshots/
+            videos/
+          if-no-files-found: ignore
+          retention-days: 14
 
       # -------------------------------------------------
-      # 13. Upload HTML report to Pages
+      # 11. Hand the sanitised site to the deploy job
+      #     (uploading an artifact needs no Pages permission)
       # -------------------------------------------------
-      - name: Upload HTML report to GitHub Pages
-        if: always()
+      - name: Upload HTML report site
+        if: always() && steps.publish-report.outputs.report_ready == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
       # -------------------------------------------------
-      # 14. Deploy HTML report
+      # 12. Summary
       # -------------------------------------------------
-      - name: Deploy HTML report
-        id: deployment
-        if: always()
-        uses: actions/deploy-pages@v4
-
-      # -------------------------------------------------
-      # 15. Print real browser URL
-      # -------------------------------------------------
-      - name: Print HTML report URL
+      - name: Print test summary
         if: always()
         shell: bash
+        env:
+          TEST_OUTCOME: ${{ steps.run-tests.outcome }}
+          REACHABLE: ${{ steps.availability.outputs.reachable }}
+          BRANCH: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT: ${{ github.sha }}
         run: |
-          echo ""
-          echo "=========================================="
-          echo "      OneZae Automation HTML Report"
-          echo "=========================================="
-          echo ""
-          echo "Test Result      : ${{ steps.run-tests.outcome }}"
-          echo "HTML Report URL  : ${{ steps.deployment.outputs.page_url }}"
-          echo "Run Number       : ${{ github.run_number }}"
-          echo "Branch           : ${{ github.ref_name }}"
-          echo ""
-          echo "=========================================="
-
           echo "# OneZae Automation Test Report" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-
-          echo "### Test Result" >> "$GITHUB_STEP_SUMMARY"
-          echo "**${{ steps.run-tests.outcome }}**" >> "$GITHUB_STEP_SUMMARY"
-
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-
-          echo "### HTML Report" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-
-          echo "🌐 [Open OneZae HTML Automation Report](${{ steps.deployment.outputs.page_url }})" >> "$GITHUB_STEP_SUMMARY"
-
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-
-          echo "### Execution Details" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-
           echo "| Item | Value |" >> "$GITHUB_STEP_SUMMARY"
           echo "|------|-------|" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Branch | \`${{ github.ref_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Run | \`${{ github.run_number }}\` |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Commit | \`${{ github.sha }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Application reachable | \`${REACHABLE:-false}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Test result | \`${TEST_OUTCOME}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Branch | \`${BRANCH}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Run | \`${RUN_NUMBER}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Commit | \`${COMMIT}\` |" >> "$GITHUB_STEP_SUMMARY"
 
-      # -------------------------------------------------
-      # 16. Preserve actual failure status
-      # -------------------------------------------------
-      - name: Mark pipeline failed when tests fail
-        if: steps.run-tests.outcome == 'failure'
+  # ---------------------------------------------------------------------------
+  # Job 2: publish the sanitised report to GitHub Pages. Runs only for the
+  # default branch, has no QA credentials, no checkout and no repository write
+  # access, and still runs when the tests failed (the report of a failed run is
+  # published; the workflow stays red because job 1 failed).
+  # ---------------------------------------------------------------------------
+  deploy-report:
+    name: Deploy sanitised report to GitHub Pages
+    needs: automation-tests
+    if: >-
+      ${{ !cancelled() &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      needs.automation-tests.outputs.report_ready == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Deploy HTML report
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Print HTML report URL
         shell: bash
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          TEST_OUTCOME: ${{ needs.automation-tests.outputs.tests_outcome }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          echo "Automation tests failed."
-          echo "HTML report has already been published."
-          echo "Report URL: ${{ steps.deployment.outputs.page_url }}"
-          exit 1
+          echo "HTML Report URL  : ${PAGE_URL}"
+          echo "Test Result      : ${TEST_OUTCOME}"
+          echo "### HTML Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "🌐 [Open OneZae HTML Automation Report](${PAGE_URL})" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Run \`${RUN_NUMBER}\` — the published report is sanitised (no screenshots, videos or credentials)." >> "$GITHUB_STEP_SUMMARY"

@@ -7,6 +7,15 @@ class AdminLoginPage extends CommonPo {
     this.emailUsernameInput = page.getByLabel('Email/Username*', { exact: true });
     this.passwordInput = page.getByLabel('Password*', { exact: true });
     this.logInButton = page.getByRole('button', { name: 'Log In', exact: true });
+    this.developerTunnelWarning = page.getByText(
+      'You are about to connect to a developer tunnel at:',
+      { exact: true }
+    );
+    this.developerTunnelContinueButton = page.getByRole('button', {
+      name: 'Continue',
+      exact: true
+    });
+    this.visibleLinks = page.locator('a:visible');
     this.validationFeedback = page.locator(
       '[role="alert"]:visible, [aria-live="assertive"]:visible, [aria-live="polite"]:visible'
     );
@@ -22,19 +31,13 @@ class AdminLoginPage extends CommonPo {
     await this.navigateTo(loginUrl.toString());
 
     if (loginUrl.hostname.endsWith('.devtunnels.ms')) {
-      const warning = this.page.getByText(
-        'You are about to connect to a developer tunnel at:',
-        { exact: true }
-      );
-
-      if (await warning.isVisible()) {
-        const continueButton = this.page.getByRole('button', { name: 'Continue', exact: true });
-        if (!(await continueButton.isVisible())) {
+      if (await this.developerTunnelWarning.isVisible()) {
+        if (!(await this.developerTunnelContinueButton.isVisible())) {
           throw new Error('The Dev Tunnels warning is visible, but its Continue button is missing');
         }
 
-        await continueButton.click();
-        await waitForAppReady(this.page);
+        await this.developerTunnelContinueButton.click();
+        await this.emailUsernameInput.waitFor({ state: 'visible', timeout: 15000 });
       }
     }
   }
@@ -77,6 +80,45 @@ class AdminLoginPage extends CommonPo {
     return landingUrl.toString();
   }
 
+  async authenticateToDashboard(email, password, dashboardUrl, timeout) {
+    let targetUrl;
+    try {
+      targetUrl = new URL(dashboardUrl);
+    } catch (error) {
+      throw new Error('ONEZAE_ADMIN_URL must be a valid HTTP(S) dashboard URL', { cause: error });
+    }
+    if (!['http:', 'https:'].includes(targetUrl.protocol) ||
+      targetUrl.pathname === '/login' ||
+      targetUrl.pathname === '/api' ||
+      targetUrl.pathname.startsWith('/api/')) {
+      throw new Error('ONEZAE_ADMIN_URL must resolve to a non-login dashboard URL');
+    }
+    const landingPath = targetUrl.pathname === '/'
+      ? process.env.ADMIN_LANDING_PATH
+      : targetUrl.pathname;
+    if (typeof landingPath !== 'string' || !landingPath.startsWith('/')) {
+      throw new Error('ADMIN_LANDING_PATH must be configured when ONEZAE_ADMIN_URL is the site root');
+    }
+
+    await this.openLogin(targetUrl.origin);
+    return this.authenticateAndWaitForLanding(
+      email,
+      password,
+      targetUrl.origin,
+      landingPath,
+      timeout
+    );
+  }
+
+  async reloadProtectedLandingPage(timeout) {
+    if (!Number.isSafeInteger(timeout) || timeout <= 0) {
+      throw new Error('LOGIN_NAVIGATION_TIMEOUT_MS must be a positive integer');
+    }
+
+    await this.page.reload({ waitUntil: 'domcontentloaded', timeout });
+    await waitForAppReady(this.page, timeout);
+  }
+
   async isLoginPageVisible() {
     const currentUrl = new URL(this.page.url());
     return currentUrl.pathname === '/login' && await this.logInButton.isVisible();
@@ -89,12 +131,21 @@ class AdminLoginPage extends CommonPo {
   }
 
   async isAuthenticatedNavigationVisible(landingUrl) {
-    const dashboardPath = new URL(landingUrl).pathname;
-    return this.page.locator('a:visible').evaluateAll((links, expectedPath) =>
-      links.some((link) => {
-        const destination = new URL(link.href, location.href);
-        return destination.origin === location.origin && destination.pathname === expectedPath;
-      }), dashboardPath);
+    const expectedUrl = new URL(landingUrl);
+    const currentUrl = new URL(this.page.url());
+    if (currentUrl.origin !== expectedUrl.origin || currentUrl.pathname !== expectedUrl.pathname) {
+      return false;
+    }
+
+    return this.page.locator('body').evaluate((body) => {
+      const text = (body.textContent || '').replace(/\s+/g, ' ').trim();
+      return text.includes('Dashboard') && (
+        text.includes('Rides Operations') ||
+        text.includes('Customers') ||
+        text.includes('Reports') ||
+        text.includes('Settings')
+      );
+    });
   }
 
   async waitForAuthenticationFailure(timeout) {

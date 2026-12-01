@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -15,7 +15,9 @@ const {
 } = require('@cucumber/cucumber');
 const { chromium, firefox, webkit } = require('@playwright/test');
 const ScenarioContext = require('../utils/scenarioContext');
+const OnezaeApiClient = require('../utils/OnezaeApiClient');
 const AdminLoginPage = require('../pages/AdminLoginPage');
+const DashboardPage = require('../pages/DashboardPage');
 
 setDefaultTimeout(60000);
 
@@ -65,6 +67,50 @@ function safeName(value) {
   return value.replace(/[^a-zA-Z0-9-_]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'scenario';
 }
 
+function isSensitiveScenario(pickle) {
+  return pickle.tags.some((tag) => tag.name === '@SensitiveArtifacts');
+}
+
+function requiresApiScenario(pickle) {
+  return pickle.tags.some((tag) =>
+    ['@APIUI', '@ActiveRides', '@RIDE_ACTIVE_001'].includes(tag.name)
+  );
+}
+
+async function cleanupScenarioRide(world) {
+  if (world.scenarioContext?.get('cleanupRidePending') !== true) return;
+
+  const jobId = world.scenarioContext.get('jobId');
+  if (!jobId) return;
+
+  try {
+    let accessToken = world.scenarioContext.get('adminAccessToken');
+    if (!accessToken) {
+      accessToken = await world.onezaeApiClient.authenticateAdmin(
+        process.env.QA_ADMIN_EMAIL,
+        process.env.QA_ADMIN_PASSWORD
+      );
+    }
+    const ride = await world.onezaeApiClient.adminCancelJob(
+      accessToken,
+      jobId,
+      'Automated RIDE_ACTIVE_001 fallback cleanup'
+    );
+    world.scenarioContext.set('cleanupRidePending', false);
+    world.log(`Fallback cleanup: PASS (JOB_ID ${jobId}, status ${ride.status})`);
+  } catch (error) {
+    world.log(`Fallback cleanup: WARNING - JOB_ID ${jobId} could not be cancelled: ${error.message}`);
+    try {
+      await world.attach(
+        `<p>Fallback cleanup warning for JOB_ID ${jobId}: ${error.message}</p>`,
+        'text/html'
+      );
+    } catch {
+      // The original scenario result remains authoritative.
+    }
+  }
+}
+
 BeforeAll(async function () {
   const browserName = (process.env.BROWSER || 'chromium').toLowerCase();
   const browserType = browsers[browserName];
@@ -90,42 +136,64 @@ BeforeAll(async function () {
 
 Before(async function ({ pickle }) {
   this.scenarioContext = new ScenarioContext();
-  const storesCredentialArtifacts = pickle.tags.some((tag) =>
-    ['@LOGIN-003', '@LOGIN-004'].includes(tag.name)
-  );
+  if (requiresApiScenario(pickle)) {
+    this.onezaeApiClient = new OnezaeApiClient(
+      process.env.ONEZAE_API_BASE_URL,
+      (message) => this.log(message)
+    );
+  }
+  const sensitiveScenario = isSensitiveScenario(pickle);
+  if (!sensitiveScenario) {
+    this.videoRecordingDirectory = await fs.mkdtemp(
+      path.join(artifacts.videos, '.recording-')
+    );
+  }
   this.context = await browser.newContext({
-    ...(!storesCredentialArtifacts && {
-      recordVideo: { dir: artifacts.videos, size: { width: 1920, height: 1080 } }
+    ...(!sensitiveScenario && {
+      recordVideo: { dir: this.videoRecordingDirectory, size: { width: 1920, height: 1080 } }
     })
   });
   this.page = await this.context.newPage();
   this.adminLoginPage = new AdminLoginPage(this.page);
+  this.dashboardPage = new DashboardPage(this.page);
 });
 
 After(async function ({ pickle, result }) {
-  const video = this.page ? this.page.video() : undefined;
+  const isSensitive = isSensitiveScenario(pickle);
+  const failed = result?.status === Status.FAILED;
+  const video = !isSensitive && this.page ? this.page.video() : undefined;
   const screenshotFile = path.join(
     artifacts.screenshots,
     `${safeName(pickle.name)}-${randomUUID()}.png`
   );
 
   try {
-    const storesCredentialArtifacts = pickle.tags.some((tag) =>
-      ['@LOGIN-003', '@LOGIN-004'].includes(tag.name)
-    );
-    if (!storesCredentialArtifacts && this.page && !this.page.isClosed()) {
+    if (failed && !isSensitive && this.page && !this.page.isClosed()) {
       const screenshot = await this.page.screenshot({ path: screenshotFile, fullPage: true });
       await this.attach(screenshot, 'image/png');
     }
   } finally {
-    if (this.context) await this.context.close();
-  }
-
-  if (video) {
-    const videoFile = path.join(artifacts.videos, `${safeName(pickle.name)}-${randomUUID()}.webm`);
-    await video.saveAs(videoFile);
-    if (result?.status === Status.FAILED) {
-      await this.attach(`<a href="${pathToFileURL(videoFile).href}">Scenario video</a>`, 'text/html');
+    await cleanupScenarioRide(this);
+    try {
+      if (this.context) await this.context.close();
+    } finally {
+      if (this.videoRecordingDirectory) {
+        try {
+          if (failed && video) {
+            const videoFile = path.join(
+              artifacts.videos,
+              `${safeName(pickle.name)}-${randomUUID()}.webm`
+            );
+            await video.saveAs(videoFile);
+            await this.attach(
+              `<a href="${pathToFileURL(videoFile).href}">Scenario video</a>`,
+              'text/html'
+            );
+          }
+        } finally {
+          await fs.rm(this.videoRecordingDirectory, { recursive: true, force: true });
+        }
+      }
     }
   }
 });
