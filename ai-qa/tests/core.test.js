@@ -69,7 +69,7 @@ test('origins: private and loopback addresses are recognised', () => {
 });
 
 const FORM = (overrides = {}) => {
-  const f = { 'Target module': 'Login', 'Feature description': 'Admin login', 'Acceptance criteria': '- AC one\n- AC two', 'Requirement document references': 'docs/ai-qa/README.md\nhttps://github.com/acme/onezae/issues/7\nhttps://evil.example/x\n../../etc/passwd', 'Application flow references': '_No response_', Environment: 'QA', 'Testing scope': 'Five scenarios', 'Expected deliverables': '- Manual test cases', ...overrides };
+  const f = { 'Target module': 'Login', 'Feature description': 'Admin login', 'Acceptance criteria': '- AC one\n- AC two', 'Requirement document references': 'docs/ai-qa/README.md\nhttps://github.com/acme/onezae/issues/7\nhttps://evil.example/x', 'Application flow references': '_No response_', Environment: 'QA', 'Testing scope': 'Five scenarios', 'Expected deliverables': '- Manual test cases', ...overrides };
   return Object.entries(f).map(([k, v]) => `### ${k}\n\n${v}\n`).join('\n');
 };
 const build = (body, extra = {}) => {
@@ -83,13 +83,20 @@ test('issue: a well-formed issue form becomes a valid context with classified re
   assert.equal(ctx.trust, 'UNTRUSTED_USER_INPUT');
   assert.equal(ctx.meta.targetModule, 'Login');
   assert.equal(ctx.limits.maxScenarios, 5);
-  assert.deepEqual(ctx.references.map((r) => r.kind), ['repo-path', 'github-issue', 'external', 'rejected']);
-  assert.ok(ctx.validation.warnings.some((w) => /traversal/.test(w)));
+  assert.deepEqual(ctx.references.map((r) => r.kind), ['repo-path', 'github-issue', 'external']);
+  assert.ok(ctx.validation.warnings.some((w) => /External reference/.test(w)), 'external links are listed, never fetched');
+  assert.equal(ctx.validation.status, 'ACCEPTED');
 });
 
 test('issue: invalid module, environment and missing fields are rejected', () => {
-  assert.equal(build(FORM({ 'Target module': 'Payments' })).validation.valid, false);
-  assert.equal(build(FORM({ 'Target module': 'Dashboard' })).validation.valid, false, 'disabled module');
+  assert.equal(build(FORM({ 'Target module': 'Warehouse' })).validation.valid, false, 'unregistered module');
+  const disabled = loadConfig(REPO_ROOT);
+  disabled.config.modules.Dashboard.enabled = false;
+  assert.equal(build(FORM({ 'Target module': 'Dashboard' }), disabled).validation.valid, false, 'registered but disabled module');
+  // A reference that is not allowed (traversal / outside the permitted roots) is rejected, not silently dropped.
+  const traversal = build(FORM({ 'Requirement document references': '../../etc/passwd' }));
+  assert.equal(traversal.validation.valid, false);
+  assert.equal(traversal.validation.status, 'INVALID_REQUIREMENTS');
   assert.equal(build(FORM({ Environment: 'Production' })).validation.valid, false);
   assert.equal(build(FORM({ 'Acceptance criteria': '_No response_' })).validation.valid, false);
   assert.equal(build('free text without form headings').validation.valid, false);

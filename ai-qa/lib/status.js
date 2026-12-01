@@ -50,6 +50,9 @@ function resolveStatus(stage, needs, { stopAfter } = {}) {
   const out = job.outputs || {};
   const result = job.result || 'skipped';
   if (result === 'success') {
+    // Job 1 reports its verdict code (UNSUPPORTED_MODULE, INVALID_REQUIREMENTS, ...) in `status`: anything but ACCEPTED means
+    // the job ran but the issue was NOT accepted, so it must never be shown as PASSED.
+    if (stage === 'validate-issue' && out.status && out.status !== 'ACCEPTED') return 'INVALID';
     if (out.status === 'PENDING_CONFIGURATION') return 'PENDING_CONFIGURATION';
     if (out.status === 'INVALID' || out.valid === 'false') return 'INVALID';
     // Agent steps run with continue-on-error, so a failed session leaves the job green with status=FAILED/TIMEOUT.

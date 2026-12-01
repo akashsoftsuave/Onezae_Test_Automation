@@ -5,6 +5,7 @@ const path = require('node:path');
 const { redactText } = require('./sanitize');
 const { readJson } = require('./util');
 const { resolveStatus, ICON } = require('./status');
+const { renderVerdictMarkdown, sanitizeVerdict } = require('./issue-verdict');
 
 const MAX_COMMENT_CHARS = 60000;
 const JOBS = [
@@ -37,6 +38,10 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
   const runUrl = `${serverUrl}/${repository}/actions/runs/${runId}`;
   const lines = [`<!-- ai-qa-run issue=${issueNumber} -->`, `## 🤖 AI QA workflow — run [${runId}](${runUrl})`, ''];
 
+  // The validation verdict comes first: when the issue was not accepted this is the only thing the requester needs.
+  const verdict = sanitizeVerdict(load(path.join(outRoot, 'validation', 'issue-validation.json')));
+  if (verdict) lines.push(renderVerdictMarkdown(verdict), '');
+
   lines.push('### Workflow status', '', '| Stage | Result |', '|---|---|');
   for (const [id, label] of JOBS) {
     const status = resolveStatus(id, needs, { stopAfter });
@@ -52,7 +57,8 @@ function renderComment({ issueNumber, runId, repository, serverUrl = 'https://gi
     if (report.overall === 'PENDING_CONFIGURATION' && (report.blockers || []).length === 0) blockers.push(`${label}: PENDING_CONFIGURATION`);
   }
   const issueContext = load(path.join(outRoot, 'issue', 'issue-context.json'));
-  if (issueContext && issueContext.validation && issueContext.validation.valid === false) for (const e of issueContext.validation.errors) blockers.push(`Issue form: ${clip(e, 300)}`);
+  // (The verdict section above already lists the findings; this stays for runs whose verdict artifact is unavailable.)
+  if (!verdict && issueContext && issueContext.validation && issueContext.validation.valid === false) for (const e of issueContext.validation.errors) blockers.push(`Issue form: ${clip(e, 300)}`);
   if (blockers.length > 0) lines.push('### Blockers', '', ...blockers.map((b) => `- ${b}`), '');
 
   const manual = path.join(outRoot, 'manual');

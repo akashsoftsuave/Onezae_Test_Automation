@@ -112,6 +112,13 @@ docs/ai-qa/                        this documentation
 | `AI_QA_ALLOW_PRIVATE_NETWORK` | optional | `true` only on a self-hosted runner that must reach private addresses. |
 | `LOGIN_NAVIGATION_TIMEOUT_MS`, `BROWSER`, `HEADLESS`, `SLOW_MO`, … | optional | already used by the existing CI. |
 
+## Testing other modules (Customers, Fleets, Payments, ...)
+
+Any module registered in `ai-qa/config/modules.json` can be tested; requirements can be inline in the issue, in repository
+documents, or both; automation is created for modules that have none. See **`MODULES.md`** for registration, the issue form,
+the validation verdicts (`ACCEPTED`, `UNSUPPORTED_MODULE`, `INVALID_REQUIREMENTS`, `MISSING_REQUIREMENT_DOCUMENT`, `DUPLICATE`,
+`UNAUTHORIZED`, `BLOCKED_CONFIGURATION`) and how to re-run.
+
 ## Triggering the first run (Login proof of concept)
 
 1. Create the issue from the template **AI QA task**, or paste `ai-qa/poc/login-poc-issue-body.md`:

@@ -7,7 +7,9 @@ Start with the **sticky comment** on the issue (blockers are listed there) and t
 |---|---|---|
 | Workflow never starts on a new issue | workflow not on the default branch; issue lacks the `ai-qa` label; label does not exist | merge the workflow to `main`; create the label; add it to the issue |
 | Run starts but stops after job 1 | `authorization: DENIED` (no write access / not in `AI_QA_ALLOWED_USERS`) — **no comment is posted for unauthorised users by design** | use a user with write access, or have a maintainer add the label |
-| Comment says `Issue form: …` | a required form field is empty, module not enabled, environment not `QA`, field too long | edit the issue and re-label, or `gh workflow run … -f issue_number=N` |
+| Job 1 is **green** but jobs 2-9 are all *skipped* and only "Publish results" ran | the issue was **not accepted**: job 1 ran, its verdict is not `ACCEPTED`. Read the job summary / the `::error::` annotation / the `ai-qa-issue-validation` artifact / the top of the issue comment: `UNSUPPORTED_MODULE`, `INVALID_REQUIREMENTS`, `MISSING_REQUIREMENT_DOCUMENT`, `BLOCKED_CONFIGURATION` (see `MODULES.md` §3) | fix what the verdict says, merge it, then start a **new** run (`workflow_dispatch`) |
+| Fixed the cause, clicked **Re-run**, same verdict | a re-run reuses the original commit, so it still has the old `modules.json` / workflow | start a new run: `gh workflow run ai-qa-workflow.yml -f issue_number=N` |
+| Comment says `Issue form: …` / `Issue validation: …` | a required form field is empty, module not registered or disabled, environment not `QA`, field too long, a referenced document is missing | edit the issue and re-label, or `gh workflow run … -f issue_number=N` |
 | `QA URL policy: AI_QA_ALLOWED_HOST_PATTERNS is not configured` | allow-list variable missing (fails closed) | set `AI_QA_ALLOWED_HOST_PATTERNS` (e.g. `*.devtunnels.ms`) |
 | `DNS resolution … ENOTFOUND` | tunnel expired / wrong URL | start the tunnel; update `QA_BASE_URL` |
 | `Network exposure … private/loopback` | URL resolves to a private address | public QA URL, or self-hosted runner + `AI_QA_ALLOW_PRIVATE_NETWORK=true` |

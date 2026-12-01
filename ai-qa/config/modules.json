@@ -1,8 +1,10 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "modules": {
     "Login": {
       "enabled": true,
+      "displayName": "Login",
+      "aliases": [],
       "featureFiles": ["features/AdminLogin.feature"],
       "pageObjects": ["pages/AdminLoginPage.js"],
       "stepDefinitions": ["step_definitions/AdminLogin.steps.js"],
@@ -11,12 +13,113 @@
       "pocMaxScenarios": 5
     },
     "Dashboard": {
-      "enabled": false,
+      "enabled": true,
+      "displayName": "Dashboard",
+      "aliases": [],
       "featureFiles": ["features/Dashboard.feature"],
       "pageObjects": ["pages/DashboardPage.js"],
       "stepDefinitions": ["step_definitions/Dashboard.steps.js"],
       "moduleTags": ["@Dashboard"],
       "scenarioTagPattern": "^@DASH_\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "Customers": {
+      "enabled": true,
+      "displayName": "Customers",
+      "aliases": [],
+      "featureFiles": ["features/Customers.feature"],
+      "pageObjects": ["pages/CustomersPage.js"],
+      "stepDefinitions": ["step_definitions/Customers.steps.js"],
+      "moduleTags": ["@Customers"],
+      "scenarioTagPattern": "^@CUST-\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "ActiveRides": {
+      "enabled": true,
+      "displayName": "Active Rides",
+      "aliases": [],
+      "featureFiles": ["features/ActiveRides.feature"],
+      "pageObjects": ["pages/DashboardPage.js"],
+      "stepDefinitions": ["step_definitions/ActiveRides.steps.js"],
+      "moduleTags": ["@ActiveRides"],
+      "scenarioTagPattern": "^@RIDE_ACTIVE_\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "RidesOperations": {
+      "enabled": true,
+      "displayName": "Rides Operations",
+      "aliases": ["Rides"],
+      "featureFiles": ["features/RidesOperations.feature"],
+      "pageObjects": ["pages/RidesOperationsPage.js"],
+      "stepDefinitions": ["step_definitions/RidesOperations.steps.js"],
+      "moduleTags": ["@RidesOperations"],
+      "scenarioTagPattern": "^@RIDEOPS-\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "Fleets": {
+      "enabled": true,
+      "displayName": "Fleets",
+      "aliases": [],
+      "featureFiles": ["features/Fleets.feature"],
+      "pageObjects": ["pages/FleetsPage.js"],
+      "stepDefinitions": ["step_definitions/Fleets.steps.js"],
+      "moduleTags": ["@Fleets"],
+      "scenarioTagPattern": "^@FLEET-\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "Payments": {
+      "enabled": true,
+      "displayName": "Payments",
+      "aliases": [],
+      "featureFiles": ["features/Payments.feature"],
+      "pageObjects": ["pages/PaymentsPage.js"],
+      "stepDefinitions": ["step_definitions/Payments.steps.js"],
+      "moduleTags": ["@Payments"],
+      "scenarioTagPattern": "^@PAY-\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "Reports": {
+      "enabled": true,
+      "displayName": "Reports",
+      "aliases": [],
+      "featureFiles": ["features/Reports.feature"],
+      "pageObjects": ["pages/ReportsPage.js"],
+      "stepDefinitions": ["step_definitions/Reports.steps.js"],
+      "moduleTags": ["@Reports"],
+      "scenarioTagPattern": "^@REPORT-\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "Promotions": {
+      "enabled": true,
+      "displayName": "Promotions",
+      "aliases": [],
+      "featureFiles": ["features/Promotions.feature"],
+      "pageObjects": ["pages/PromotionsPage.js"],
+      "stepDefinitions": ["step_definitions/Promotions.steps.js"],
+      "moduleTags": ["@Promotions"],
+      "scenarioTagPattern": "^@PROMO-\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "SupportTickets": {
+      "enabled": true,
+      "displayName": "Support and Tickets",
+      "aliases": ["Support", "Tickets"],
+      "featureFiles": ["features/SupportTickets.feature"],
+      "pageObjects": ["pages/SupportTicketsPage.js"],
+      "stepDefinitions": ["step_definitions/SupportTickets.steps.js"],
+      "moduleTags": ["@SupportTickets"],
+      "scenarioTagPattern": "^@SUPPORT-\\d{3}$",
+      "pocMaxScenarios": 5
+    },
+    "Settings": {
+      "enabled": true,
+      "displayName": "Settings",
+      "aliases": [],
+      "featureFiles": ["features/Settings.feature"],
+      "pageObjects": ["pages/SettingsPage.js"],
+      "stepDefinitions": ["step_definitions/Settings.steps.js"],
+      "moduleTags": ["@Settings"],
+      "scenarioTagPattern": "^@SETTINGS-\\d{3}$",
       "pocMaxScenarios": 5
     }
   },
