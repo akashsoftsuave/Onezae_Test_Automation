@@ -17,9 +17,19 @@ body:
     id: target_module
     attributes:
       label: Target module
-      description: Only enabled modules can be selected (see `ai-qa/config/modules.json`).
+      description: Only registered, enabled modules are accepted (see `ai-qa/config/modules.json` and `docs/ai-qa/MODULES.md`). A module that is not listed here must first be registered by a maintainer.
       options:
         - Login
+        - Dashboard
+        - Customers
+        - Active Rides
+        - Rides Operations
+        - Fleets
+        - Payments
+        - Reports
+        - Promotions
+        - Support and Tickets
+        - Settings
     validations:
       required: true
   - type: textarea
@@ -45,6 +55,16 @@ body:
       description: One per line. Allowed - repository paths under docs/, requirements/, ai-qa/requirements/, features/, pages/, step_definitions/ ; links to issues/comments/files of THIS repository. Other links are listed but never fetched.
       placeholder: |
         ai-qa/requirements/login-module.md
+    validations:
+      required: false
+  - type: textarea
+    id: application_flows
+    attributes:
+      label: Application flows
+      description: Optional. User journeys written directly here (numbered steps, one flow per paragraph) - use this instead of, or together with, the references below. The platform tests only what is written; it never invents flows.
+      placeholder: |
+        1. Sign in as the QA admin, open Customers from the side menu.
+        2. Search for a customer; the list filters to matching rows.
     validations:
       required: false
   - type: textarea

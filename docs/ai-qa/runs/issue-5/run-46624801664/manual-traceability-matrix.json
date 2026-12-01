@@ -1,0 +1,73 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 5,
+    "runId": "46624801664",
+    "commitSha": "848f9da9a5836423fd7507c5b9ccc0c79622acbb",
+    "targetModule": "Customers",
+    "environment": "QA"
+  },
+  "stage": "manual",
+  "rows": [
+    {
+      "requirementId": "REQ-CUSTOMERS-001",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-001-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-001",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-002",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-002-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-002",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-003",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-003-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-003",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-004",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-004-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-004",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-005",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-005-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-005",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "PENDING"
+      }
+    }
+  ]
+}

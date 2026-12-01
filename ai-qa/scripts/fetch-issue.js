@@ -17,7 +17,8 @@ const repository = process.env.AI_QA_REPOSITORY;
 const requireLabel = process.env.AI_QA_REQUIRE_LABEL;
 const fail = (message) => {
   console.log(`ERROR ${message}`);
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'ok=false\n');
+  // `message` is always one of the fixed sentences below, never issue content.
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `ok=false\nreason=${message}\n`);
   process.exit(1);
 };
 

@@ -1,0 +1,103 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 5,
+    "runId": "46624801664",
+    "commitSha": "848f9da9a5836423fd7507c5b9ccc0c79622acbb",
+    "targetModule": "Customers",
+    "environment": "QA"
+  },
+  "stage": "automation",
+  "rows": [
+    {
+      "requirementId": "REQ-CUSTOMERS-001",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-001-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-001",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Navigate to Customers from the sidebar",
+        "tags": [
+          "@Customers",
+          "@CUST-001"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-002",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-002-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-002",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Customer table shows the required columns and View buttons",
+        "tags": [
+          "@Customers",
+          "@CUST-002"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-003",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-003-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-003",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Search customers by synthetic customer name",
+        "tags": [
+          "@Customers",
+          "@CUST-003"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-004",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-004-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-004",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Search customers by synthetic customer User ID",
+        "tags": [
+          "@Customers",
+          "@CUST-004"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-005",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-005-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-005",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "View the details of a synthetic customer",
+        "tags": [
+          "@Customers",
+          "@CUST-005"
+        ]
+      }
+    }
+  ]
+}

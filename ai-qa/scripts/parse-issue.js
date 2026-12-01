@@ -15,7 +15,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseArgs, REPO_ROOT, writeJson, ensureDir } = require('../lib/util');
-const { buildIssueContext, loadConfig, resolveReferences } = require('../lib/issue');
+const { buildIssueContext, loadConfig, resolveReferences, applyResolution } = require('../lib/issue');
+const { oneLine } = require('../lib/validation-status');
 const { execFileSync } = require('node:child_process');
 
 function fetchGithub(ref) {
@@ -48,29 +49,28 @@ function main() {
   const title = args['title-file'] ? fs.readFileSync(args['title-file'], 'utf8') : '';
   const context = buildIssueContext({
     body, title, number: Number(args.number), author: args.author, repository: args.repository,
-    runId: args['run-id'], commitSha: args.sha, config, limits
+    runId: args['run-id'], commitSha: args.sha, config, limits, repoRoot: root
   });
 
   const outDir = path.resolve(root, args['out-dir'] || 'ai-qa-out/issue');
   ensureDir(outDir);
+  // References are resolved only for an otherwise-acceptable issue; a missing document then becomes a MISSING_REQUIREMENT_DOCUMENT finding.
   if (context.validation.valid && !args['no-fetch']) {
     const resolved = resolveReferences({
       references: context.references, repoRoot: root, outDir: path.join(outDir, 'references'),
       maxChars: limits.maxReferenceChars,
       fetchGithub: args['skip-github'] ? undefined : fetchGithub
     });
-    context.references = context.references.map((ref, i) => ({ ...ref, ...resolved[i], raw: undefined, rawRef: ref.raw }));
-    for (const r of context.references) {
-      if (r.status === 'UNRESOLVED') context.validation.warnings.push(`Reference ${r.id} could not be resolved (${r.reason || r.kind})`);
-    }
+    applyResolution(context, resolved);
   }
   writeJson(path.join(outDir, 'issue-context.json'), context);
 
-  console.log(`Issue #${args.number}: ${context.validation.valid ? 'VALID' : 'INVALID'}`);
-  for (const e of context.validation.errors) console.log(`  error: ${e}`);
-  for (const w of context.validation.warnings) console.log(`  warning: ${w}`);
+  // Issue-derived text is untrusted: one line each, so it can never start a workflow command.
+  console.log(`Issue #${args.number}: ${context.validation.valid ? 'VALID' : 'INVALID'} (${context.validation.status})`);
+  for (const e of context.validation.errors) console.log(`  error: ${oneLine(e, 400)}`);
+  for (const w of context.validation.warnings) console.log(`  warning: ${oneLine(w, 400)}`);
   if (process.env.GITHUB_OUTPUT) {
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `valid=${context.validation.valid}\nmodule=${context.meta.targetModule.replace(/[^A-Za-z0-9_-]/g, '')}\n`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `valid=${context.validation.valid}\nstatus=${context.validation.status}\nmodule=${context.meta.targetModule.replace(/[^A-Za-z0-9_-]/g, '')}\n`);
   }
 }
 

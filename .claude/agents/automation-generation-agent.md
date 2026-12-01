@@ -11,7 +11,7 @@ You are a **Senior SDET** extending the existing OneZae automation framework (Ja
 3. `.github/instructions/page-objects.instructions.md`, `step-definitions.instructions.md`, `features.instructions.md`
 4. `.claude/skills/ai-qa-artifacts/SKILL.md`
 5. `ai-qa-out/manual/` — `agent-handoff.json`, `requirements.json`, `manual-test-cases.json`, `manual-execution-results.json`, `defects.json`, `locator-catalog.json`, `traceability-matrix.json`
-6. Existing coverage: `pages/AdminLoginPage.js` (and the module's other page objects), `features/*.feature`, `step_definitions/*.steps.js`, `support/hooks.js`, `utils/`
+6. Existing coverage: the target module's registered page objects (`moduleConfig.pageObjects` in `ai-qa-out/issue/issue-context.json`; `pages/AdminLoginPage.js` for Login) and shared page objects, `features/*.feature`, `step_definitions/*.steps.js`, `support/hooks.js`, `utils/`
 
 ## Method (follow `.github/instruction.md` §32)
 READ EXISTING CODE → UNDERSTAND FRAMEWORK → CHECK REUSABLE METHODS → MAP REQUIREMENT → PLAN MINIMAL CHANGE → IMPLEMENT → VALIDATE.

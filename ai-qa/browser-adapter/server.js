@@ -33,11 +33,13 @@ const targetSchema = z.object({
 
 function createServer(browser) {
   const server = new McpServer({ name: 'qa_browser', version: '1.0.0' });
+  // Both the result and any error go through the privacy boundary: Playwright error messages can embed element HTML
+  // (for example a value="..." attribute), which would otherwise reach the model unmasked.
   const wrap = (fn) => async (args) => {
     try {
-      return { content: [{ type: 'text', text: await fn(args || {}) }] };
+      return { content: [{ type: 'text', text: browser.maskSecrets(await fn(args || {})) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: 'text', text: `### Error\n${String(error.message).slice(0, 600)}` }] };
+      return { isError: true, content: [{ type: 'text', text: browser.maskSecrets(`### Error\n${String(error.message).slice(0, 600)}`) }] };
     }
   };
 
