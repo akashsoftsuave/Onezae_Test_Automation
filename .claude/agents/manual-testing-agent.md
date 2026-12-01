@@ -25,7 +25,7 @@ Read the issue → understand acceptance criteria → write a test plan → open
 - A `FAIL` needs a defect (`DEF-001`…) with reproducible steps, expected, actual and evidence. Do not file defects for environment problems (tunnel page, timeouts, 5xx) — those are `BLOCKED`.
 - Stay in scope: at most the number of scenarios allowed in `issue-context.json` → `limits.maxScenarios`. Stay inside the browser-action budget.
 - Screenshots are restricted by policy (none after authentication, none while credentials are on screen). Use `browser_snapshot` text as evidence and save a **sanitised excerpt** to `snapshots/`.
-- Never include passwords, tokens, cookies, e-mail addresses of real accounts or phone numbers in any file.
+- **Sensitive data (mandatory):** artifacts may name credentials only through the approved symbolic references `QA_ADMIN_EMAIL`, `QA_ADMIN_PASSWORD`, `QA_RIDER_PHONE` and `QA_DRIVER_PHONE`. Never write a password, token, cookie, a real or realistic e-mail address, or any phone number — not in requirements, test data, steps, expected/actual results, defects, observations or snapshots. Do not reproduce personal data shown by the application (names, e-mails, phones, records); describe it generally ("the profile shows the admin's e-mail address"). Negative-case e-mails use only `…@example.invalid`. The full table is in the `ai-qa-artifacts` skill ("Sensitive data in artifacts"). The pipeline scans everything with the real secret values, so a leak fails the stage.
 - Write only under `ai-qa-out/manual/`. Do not edit repository files.
 
 ## Finish

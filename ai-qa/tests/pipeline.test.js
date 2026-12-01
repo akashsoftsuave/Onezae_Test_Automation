@@ -370,7 +370,7 @@ test('comment: renders statuses, results, coverage and never leaks sensitive tex
   writeJ(path.join(root, 'preflight'), 'claude.json', { kind: 'claude', overall: 'PENDING_CONFIGURATION', checks: [], blockers: ['Claude credentials are not configured: ANTHROPIC_API_KEY is not set'] });
   const body = renderComment({ issueNumber: 7, runId: '100', repository: 'acme/onezae', needs: { 'validate-issue': { result: 'success' }, 'manual-testing-agent': { result: 'skipped' } }, outRoot: root, prUrl: 'https://github.com/acme/onezae/pull/9', branch: 'ai-qa/issue-7-100', extraBlockers: ['leaked real.person@corp.com'] });
   assert.match(body, /<!-- ai-qa-run issue=7 -->/);
-  assert.match(body, /\| Manual testing agent \| ⏭️ skipped \|/);
+  assert.match(body, /\| Manual testing agent \| ⏭️ NOT_EXECUTED \|/);
   assert.match(body, /PASS 4 · FAIL 1 · BLOCKED 0 · NOT_EXECUTED 0/);
   assert.match(body, /Draft pull request: https:\/\/github.com\/acme\/onezae\/pull\/9/);
   assert.match(body, /ANTHROPIC_API_KEY is not set/);

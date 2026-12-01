@@ -23,7 +23,7 @@ const ALLOWED_TOOLS = new Set([
   'browser_find', 'browser_verify_visible', 'browser_get_state'
 ]);
 const ALLOWED_KEYS = new Set(['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Space', 'Shift+Tab']);
-const SECRET_NAMES = new Set(['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD']);
+const SECRET_NAMES = new Set(['QA_ADMIN_EMAIL', 'QA_ADMIN_PASSWORD', 'QA_RIDER_PHONE', 'QA_DRIVER_PHONE']);
 const MAX_TYPED_LENGTH = 200;
 const SCREENSHOT_NAME = /^[A-Za-z0-9._-]{1,80}\.png$/;
 

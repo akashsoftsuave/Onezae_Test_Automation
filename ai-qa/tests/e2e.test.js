@@ -31,7 +31,7 @@ function run(proj, script, args, env) {
   });
 }
 
-async function pipeline(scenario, { beforeExecution, app: appOptions } = {}) {
+async function pipeline(scenario, { beforeExecution, app: appOptions, manualOnly = false } = {}) {
   const proj = makeTempProject();
   const app = await startLoginApp(appOptions);
   const env = {
@@ -41,7 +41,7 @@ async function pipeline(scenario, { beforeExecution, app: appOptions } = {}) {
     ANTHROPIC_API_KEY: 'sk-ant-fake-e2e-key-zzzzzz', ANTHROPIC_AUTH_TOKEN: 'local-gateway-token-must-not-leak',
     QA_BASE_URL: app.origin, BASE_URL: app.origin, QA_ADMIN_EMAIL: VALID.email, QA_ADMIN_PASSWORD: VALID.password, ADMIN_LANDING_PATH: '/dashboard',
     HEADLESS: 'true', AI_QA_ALLOWED_HOST_PATTERNS: 'qa.example.test', AI_QA_ALLOW_INSECURE_LOCALHOST: 'true', SCREENSHOT_PATH: path.join(proj.dir, 'screenshots'), VIDEO_PATH: path.join(proj.dir, 'videos'),
-    GITHUB_RUN_ID: '4242'
+    GITHUB_RUN_ID: '4242', AI_QA_FAKE_LEAK_VALUE: VALID.password
   };
   const steps = {};
   const sh = async (name, script, args) => { steps[name] = await run(proj, script, args, env); return steps[name]; };
@@ -50,7 +50,7 @@ async function pipeline(scenario, { beforeExecution, app: appOptions } = {}) {
     await sh('manual', 'ai-qa/scripts/run-stage.js', ['--stage', 'manual', '--browser-mode', 'controlled-adapter']);
     await sh('sanitizeManual', 'ai-qa/scripts/sanitize-dir.js', ['--dir', 'ai-qa-out/manual']);
     await sh('validateManual', 'ai-qa/scripts/validate-artifacts.js', ['--stage', 'manual', '--finalize']);
-    if (steps.validateManual.status === 0) {
+    if (steps.validateManual.status === 0 && !manualOnly) {
       await sh('automation', 'ai-qa/scripts/run-stage.js', ['--stage', 'automation']);
       await sh('validateAutomation', 'ai-qa/scripts/validate-artifacts.js', ['--stage', 'automation']);
       const patch = path.join(proj.dir, 'ai-qa-out', 'automation', 'automation.patch');
@@ -181,4 +181,80 @@ test('e2e: a real application defect keeps its failing assertion, is classified 
   assert.match(r.steps.publish.out, /Result: \*\*FAILED\*\*/);
   assert.match(r.steps.publish.out, /DEF-001/, 'the defect is reported');
   assert.match(r.steps.publish.out, /APPLICATION_DEFECT/);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Manual-artifact quality gate, end to end: real run-stage.js -> quarantine -> validator, scripted fake `claude`.
+// ---------------------------------------------------------------------------------------------------------------
+const invocations = (r) => fs.readFileSync(r.out('fake-claude-invocations.log'), 'utf8').split('\n').filter(Boolean);
+const corrections = (r) => invocations(r).filter((l) => /manual-correction/.test(l)).length;
+
+test('e2e gate: a leaking manual agent is corrected once (flagged field only), evidence is preserved and validation then passes', { timeout: 300000 }, async () => {
+  const r = await pipeline('leak-manual', { manualOnly: true });
+  assert.equal(r.steps.manual.status, 0, r.steps.manual.out);
+  assert.match(r.steps.manual.out, /artifact gate: PASSED; correction attempts 1\/2 \(artifacts corrected\)/);
+  assert.equal(corrections(r), 1);
+  const gate = readJ(r.out('manual', 'artifact-gate.json'));
+  assert.equal(gate.status, 'PASSED');
+  assert.equal(gate.initial.byCategory['sensitive-content'], 1, 'the original finding stays on record');
+  assert.deepEqual(gate.attempts[0].changedPaths, { 'requirements.json': ['$.requirements[0].description'] });
+  assert.ok(!JSON.stringify(gate).includes('real.person'), 'no sensitive value in the audit history');
+  const requirements = fs.readFileSync(r.out('manual', 'requirements.json'), 'utf8');
+  assert.ok(!requirements.includes('real.person@company.in'), 'the leak never reaches the uploaded artifact');
+  assert.equal(readJ(r.out('manual', 'sanitization-report.json')).redactedFiles.length, 0, 'the quarantine had nothing left to redact');
+  assert.equal(r.steps.validateManual.status, 0, r.steps.validateManual.out);
+  assert.equal(readJ(r.out('manual', 'artifact-manifest.json')).validation.passed, true);
+  assert.equal(r.steps.automation, undefined, 'manualOnly: later stages were not requested');
+  assert.equal(readJ(r.out('manual', 'manual-execution-results.json')).executions.filter((e) => e.status === 'FAIL').length, 1, 'the legitimate FAIL is preserved');
+});
+
+test('e2e gate: a correction that touches evidence or outcomes is rejected, the stage is INVALID and downstream agents never run', { timeout: 300000 }, async () => {
+  const r = await pipeline('leak-bad-fix');
+  assert.equal(r.steps.manual.status, 3, 'run-stage reports the stage as not OK');
+  assert.match(r.steps.manual.out, /artifact gate: INVALID/);
+  const gate = readJ(r.out('manual', 'artifact-gate.json'));
+  assert.equal(gate.status, 'INVALID');
+  assert.equal(gate.attempts[0].outcome, 'REJECTED');
+  assert.ok(gate.attempts[0].rejectedBecause.some((x) => /executions: protected fields/.test(x)));
+  assert.equal(readJ(r.out('manual', 'stage-run.json')).status, 'INVALID');
+  assert.equal(readJ(r.out('manual', 'agent-handoff.json')).status, 'BLOCKED');
+  // The original outcome was restored, the quarantine still redacts the leak, and the hard gate fails.
+  assert.equal(readJ(r.out('manual', 'manual-execution-results.json')).executions.filter((e) => e.status === 'FAIL').length, 1);
+  assert.ok(!fs.readFileSync(r.out('manual', 'requirements.json'), 'utf8').includes('real.person@company.in'));
+  assert.equal(r.steps.validateManual.status, 1);
+  assert.match(r.steps.validateManual.out, /requirements\.json: required redaction before upload .*email at \$\.requirements\[0\]\.description/);
+  assert.equal(readJ(r.out('manual', 'artifact-manifest.json')).validation.passed, false);
+  assert.equal(r.steps.automation, undefined, 'the automation agent is never invoked');
+  assert.ok(!/MTC-LOGIN-001/.test(r.steps.publish.out), 'unvalidated content is withheld from the comment');
+});
+
+test('e2e gate: corrections stop at the configured limit and a leak that is never fixed stays INVALID', { timeout: 300000 }, async () => {
+  const r = await pipeline('leak-no-fix', { manualOnly: true });
+  assert.equal(corrections(r), 2, 'exactly maxArtifactCorrectionAttempts sessions');
+  const gate = readJ(r.out('manual', 'artifact-gate.json'));
+  assert.deepEqual([gate.status, gate.attemptsUsed, gate.maxAttempts], ['INVALID', 2, 2]);
+  assert.equal(r.steps.manual.status, 3);
+  assert.equal(r.steps.validateManual.status, 1);
+});
+
+test('e2e gate: a leaked CREDENTIAL is quarantined at once: no correction session, stage INVALID, nothing sensitive uploaded', { timeout: 300000 }, async () => {
+  const r = await pipeline('leak-credential');
+  assert.equal(corrections(r), 0);
+  const gate = readJ(r.out('manual', 'artifact-gate.json'));
+  assert.equal(gate.status, 'INVALID');
+  assert.match(gate.stopReason, /credential-class secret detected: quarantined/);
+  assert.equal(gate.errors[0].detection, 'configured-secret');
+  assert.equal(r.steps.validateManual.status, 1);
+  assert.equal(r.steps.automation, undefined);
+  for (const file of fs.readdirSync(path.join(r.proj.dir, 'ai-qa-out'), { recursive: true })) {
+    const full = path.join(r.proj.dir, 'ai-qa-out', file);
+    if (fs.statSync(full).isFile() && /\.(json|md|txt|log|jsonl|patch)$/.test(full)) assert.ok(!fs.readFileSync(full, 'utf8').includes(VALID.password), `${file} is free of the password`);
+  }
+});
+
+test('e2e gate: the happy path records a PASSED gate with zero corrections', { timeout: 300000 }, async () => {
+  const r = await pipeline('happy', { manualOnly: true });
+  assert.match(r.steps.manual.out, /artifact gate: PASSED; correction attempts 0\/2/);
+  assert.equal(readJ(r.out('manual', 'artifact-gate.json')).attemptsUsed, 0);
+  assert.equal(corrections(r), 0);
 });

@@ -89,6 +89,10 @@ function stagePolicy(stage, { toolPrefix = '', browserMode, outRoot = 'ai-qa-out
     case 'automation':
     case 'correction':
       return { allow: [...read, ...AUTOMATION_WRITE, ...out('automation'), 'Bash(npm run test:dry-run)', VALIDATE_CMD, ...GIT_READ], hooks: false };
+    case 'manualCorrection':
+      // Text-only repair of the manual artifacts. No browser, no shell except the validator, and the recorded
+      // browser evidence (audit log, screenshots) is read-only.
+      return { allow: [...read, ...out('manual'), VALIDATE_CMD], hooks: false, deny: ['Edit(./ai-qa-out/manual/audit/**)', 'Write(./ai-qa-out/manual/audit/**)', 'Edit(./ai-qa-out/manual/screenshots/**)', 'Write(./ai-qa-out/manual/screenshots/**)'] };
     case 'review':
       return { allow: [...read, ...out('review'), VALIDATE_CMD, ...GIT_READ], hooks: false };
     default:
@@ -116,7 +120,7 @@ function buildInvocation({ stage, limits, agent, browserMode, mcp, schema, model
     '--settings', settingsFile,
     '--no-session-persistence',
     '--allowedTools', policy.allow.join(','),
-    '--disallowedTools', ALWAYS_DENIED.join(',')
+    '--disallowedTools', [...ALWAYS_DENIED, ...(policy.deny || [])].join(',')
   ];
   const agentName = agent === undefined ? stageLimits.agent : agent;
   if (agentName) args.push('--agent', agentName);

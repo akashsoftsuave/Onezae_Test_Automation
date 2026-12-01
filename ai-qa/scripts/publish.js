@@ -56,7 +56,8 @@ function main() {
 
   const body = renderComment({
     issueNumber: Number(args.issue), runId: args['run-id'], repository: args.repository, serverUrl: process.env.GITHUB_SERVER_URL || 'https://github.com',
-    needs, outRoot, prUrl: outcome.prUrl || undefined, branch: outcome.branch || undefined, extraBlockers: blockers
+    needs, outRoot, prUrl: outcome.prUrl || undefined, branch: outcome.branch || undefined, extraBlockers: blockers,
+    stopAfter: process.env.AI_QA_STOP_AFTER || undefined
   });
   const commentFile = path.join(tmp, 'comment.md');
   fs.writeFileSync(commentFile, body, 'utf8');

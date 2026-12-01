@@ -91,6 +91,8 @@ docs/ai-qa/                        this documentation
 3. **Settings → Actions → General → Workflow permissions:** tick *Allow GitHub Actions to create and approve pull requests* (needed to open the draft PR).
 4. **Secrets** (repository or the `ai-qa` environment): `ANTHROPIC_API_KEY` (default auth), `QA_ADMIN_EMAIL`, `QA_ADMIN_PASSWORD`.
    Optional: `CLAUDE_CODE_OAUTH_TOKEN` (with variable `AI_QA_AUTH_METHOD=oauth_token`).
+   Optional approved test inputs for modules that need them: `QA_RIDER_PHONE`, `QA_DRIVER_PHONE`. Like the admin credentials, the agent only ever
+   types them **by name**; the browser layer substitutes the value, and the pipeline scans every artifact for them.
 5. **Variables:** see the table below. At minimum `QA_BASE_URL`, `AI_QA_ALLOWED_HOST_PATTERNS`, `ADMIN_LANDING_PATH`.
 
 | Variable | Required | Purpose |

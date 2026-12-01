@@ -340,6 +340,7 @@ jobs:
       contents: read
     outputs:
       status: ${{ steps.agent.outputs.status }}
+      gate: ${{ steps.agent.outputs.gate }}
     env:
       QA_BASE_URL: ${{ vars.QA_BASE_URL || secrets.QA_BASE_URL }}
       AI_QA_ALLOWED_HOST_PATTERNS: ${{ vars.AI_QA_ALLOWED_HOST_PATTERNS }}
@@ -378,6 +379,9 @@ jobs:
           ANTHROPIC_BASE_URL: ${{ vars.AI_QA_AUTH_METHOD == 'gateway_token' && vars.ANTHROPIC_BASE_URL || '' }}
           QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
           QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          # Optional approved test inputs; reach only the browser MCP process (typed by NAME), never the model.
+          QA_RIDER_PHONE: ${{ secrets.QA_RIDER_PHONE }}
+          QA_DRIVER_PHONE: ${{ secrets.QA_DRIVER_PHONE }}
           BROWSER_MODE: ${{ needs.browser-connectivity.outputs.mode }}
         run: node ai-qa/scripts/run-stage.js --stage manual --browser-mode "$BROWSER_MODE"
       - name: Sanitise before upload (redact secrets/PII, drop forbidden files)
@@ -386,6 +390,8 @@ jobs:
           ANTHROPIC_API_KEY: ${{ (vars.AI_QA_AUTH_METHOD == '' || vars.AI_QA_AUTH_METHOD == 'api_key') && secrets.ANTHROPIC_API_KEY || '' }}
           QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
           QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          QA_RIDER_PHONE: ${{ secrets.QA_RIDER_PHONE }}
+          QA_DRIVER_PHONE: ${{ secrets.QA_DRIVER_PHONE }}
         run: node ai-qa/scripts/sanitize-dir.js --dir ai-qa-out/manual
       - name: Upload raw manual artifacts (validated in the next job)
         if: always()
@@ -440,19 +446,34 @@ jobs:
           # Secret VALUES are used only to scan artifacts for leaks.
           QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
           QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          QA_RIDER_PHONE: ${{ secrets.QA_RIDER_PHONE }}
+          QA_DRIVER_PHONE: ${{ secrets.QA_DRIVER_PHONE }}
         run: node ai-qa/scripts/validate-artifacts.js --stage manual --finalize
+      # `ai-qa-manual-validated` is the approved input of the automation and review agents: it exists ONLY when validation
+      # passed. A failed run publishes just the safe validation report under a different name.
       - name: Upload validated manual artifacts
-        if: always()
+        if: ${{ !cancelled() && steps.validate.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: ai-qa-manual-validated
           path: ai-qa-out/manual
+          if-no-files-found: error
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
+      - name: Upload the validation report (manifest, quality-gate history, quarantine report)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-manual-validation-report
+          path: |
+            ai-qa-out/manual/artifact-manifest.json
+            ai-qa-out/manual/artifact-gate.json
+            ai-qa-out/manual/sanitization-report.json
           if-no-files-found: ignore
           retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
       - name: Fail the job when validation failed
-        if: steps.validate.outcome != 'success'
+        if: ${{ !cancelled() && steps.validate.outcome != 'success' }}
         run: |
-          echo "Manual artifacts failed validation; downstream agents are blocked."
+          echo "::error::Manual artifacts are INVALID; downstream agents are blocked. The rejected files stay in the ai-qa-manual-raw artifact (already redacted); nothing was published as validated."
           exit 1
 
   # ---------------------------------------------------------------------------------------------
@@ -684,6 +705,7 @@ jobs:
           name: ai-qa-automation
           path: ai-qa-out/automation
       - name: Download the execution results
+        if: ${{ needs.automation-execution.result != 'skipped' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -762,32 +784,48 @@ jobs:
         with:
           name: ai-qa-issue-context
           path: ai-qa-out/issue
+      # Every download below is conditional on the producing job having RUN. A stage that was skipped on purpose
+      # (stop_after, or blocked by an earlier stage) uploaded nothing, so asking for its artifact would only create
+      # misleading "artifact not found" noise. continue-on-error remains for a job that crashed before uploading.
       - name: Download preflight reports
+        if: ${{ needs.environment-preflight.result != 'skipped' || needs.claude-connectivity.result != 'skipped' || needs.browser-connectivity.result != 'skipped' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           pattern: ai-qa-preflight-*
           path: ai-qa-out/preflight
           merge-multiple: true
+      - name: Download the manual validation report (manifest, quality-gate history and quarantine report only)
+        if: ${{ needs.validate-manual-artifacts.result != 'skipped' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-manual-validation-report
+          path: ai-qa-out/manual-report
+      # Only artifacts that PASSED validation are ever used as content for the comment, reports or a pull request.
       - name: Download validated manual artifacts
+        if: ${{ needs.validate-manual-artifacts.outputs.valid == 'true' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: ai-qa-manual-validated
           path: ai-qa-out/manual
       - name: Download automation artifacts
+        if: ${{ needs.automation-generation-agent.result != 'skipped' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: ai-qa-automation
           path: ai-qa-out/automation
       - name: Download execution results
+        if: ${{ needs.automation-execution.result != 'skipped' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: ai-qa-execution
           path: ai-qa-out/execution
       - name: Download review results
+        if: ${{ needs.review-agent.result != 'skipped' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -797,6 +835,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AI_QA_NEEDS_JSON: ${{ toJSON(needs) }}
+          AI_QA_STOP_AFTER: ${{ github.event.inputs.stop_after }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           node ai-qa/scripts/publish.js \

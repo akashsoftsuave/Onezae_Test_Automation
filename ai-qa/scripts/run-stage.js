@@ -19,12 +19,14 @@ const path = require('node:path');
 const { runClaude } = require('../lib/claude-runner');
 const { assessQaUrl } = require('../lib/origins');
 const { handoffOutputSchema, validate } = require('../lib/schemas');
-const { loadRunContext, configuredSecretValues } = require('../lib/run-context');
+const { loadRunContext, configuredSecretValues, configuredSecrets } = require('../lib/run-context');
+const { appendStepSummary, annotate } = require('../lib/status');
 const { writeSecretsFile } = require('../lib/mcp-config');
 const { redactText } = require('../lib/sanitize');
+const { runGateWithCorrections } = require('../lib/artifact-gate');
 const { collectPatch, verifyPatch } = require('../lib/patch-tools');
 const { stampMeta } = require('../lib/stamp');
-const { parseArgs, writeJson, ensureDir, listFiles, REPO_ROOT } = require('../lib/util');
+const { parseArgs, readJson, writeJson, ensureDir, listFiles, REPO_ROOT } = require('../lib/util');
 
 const PROMPT_DIR = path.join(REPO_ROOT, 'ai-qa', 'prompts');
 
@@ -75,6 +77,46 @@ function finalizeManual(dir, secretValues) {
   return redacted;
 }
 
+/**
+ * Local quality gate + bounded corrections for the manual stage. Returns the (possibly downgraded) stage result and handoff.
+ * A stage that never ran (PENDING_CONFIGURATION) has nothing to validate, so it is not reported as INVALID.
+ */
+async function gateManualStage({ dir, runContext, outRoot, result, handoff, secretValues }) {
+  if (result.status === 'PENDING_CONFIGURATION') return { result, handoff };
+  // Deterministic local quality gate BEFORE upload: the same validator as the CI hard gate, scanned with the REAL
+  // secret values (the agent never has them), plus at most N bounded, audited correction sessions for "form"
+  // errors. It never relaxes a check and never edits browser evidence.
+  const limits = readJson(path.join(REPO_ROOT, 'ai-qa', 'config', 'limits.json'));
+  const maxAttempts = limits.maxArtifactCorrectionAttempts ?? 2;
+  const correctionDir = path.join(outRoot, 'manual-correction');
+  const gate = await runGateWithCorrections({
+    dir, runContext, secrets: configuredSecrets(), maxAttempts, correct: result.status === 'OK', requestDir: correctionDir,
+    afterCorrection: () => { stampMeta(dir, runContext.meta); finalizeManual(dir, secretValues); },
+    runCorrection: ({ attempt, requestFile }) => runClaude({
+      stage: 'manualCorrection', outDir: correctionDir, schema: handoffOutputSchema(), browserMode: 'none', secretValues,
+      prompt: loadPrompt('manual-correction')
+        .replace('{{ATTEMPT}}', String(attempt)).replace('{{MAX_ATTEMPTS}}', String(maxAttempts))
+        .replace('{{REQUEST_FILE}}', () => path.relative(REPO_ROOT, requestFile).split(path.sep).join('/'))
+    })
+  });
+  writeJson(path.join(dir, 'artifact-gate.json'), gate.report);
+  if (gate.status === 'INVALID') {
+    if (result.status === 'OK') result = { ...result, status: 'INVALID', reason: `The manual artifacts failed the local quality gate (${gate.report.final.errors} error(s); ${gate.report.stopReason || 'see artifact-gate.json'}).` };
+    handoff = writeHandoff({ result, dir, runContext, fromAgent: 'manual-testing-agent', toAgent: 'automation-generation-agent', defaults: { outputs: ['requirements.json'] } });
+  }
+  const describe = (e) => `${e.category}${e.detection ? `/${e.detection}` : ''}${e.file ? ` ${e.file}` : ''}${e.path ? ` at ${e.path}` : ''}`;
+  console.log(`artifact gate: ${gate.status}; correction attempts ${gate.report.attemptsUsed}/${maxAttempts}${gate.report.attempts.some((a) => a.outcome === 'FIXED') ? ' (artifacts corrected)' : ''}`);
+  for (const e of gate.report.errors.slice(0, 15)) console.log(`  - ${describe(e)}${e.detail ? `: ${e.detail}` : ''}`);
+  appendStepSummary([
+    `### Manual artifact gate: ${gate.status}`,
+    `Corrections used: ${gate.report.attemptsUsed}/${maxAttempts}${gate.report.stopReason ? ` · ${gate.report.stopReason}` : ''}`,
+    ...gate.report.errors.slice(0, 15).map((e) => `- \`${describe(e)}\``)
+  ]);
+  if (gate.status === 'INVALID') annotate('error', `Manual artifacts are INVALID (${gate.report.final.errors} error(s)); downstream agents are blocked.`);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `gate=${gate.status}\n`);
+  return { result, handoff };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const stage = args.stage;
@@ -100,7 +142,7 @@ async function main() {
       ensureDir(path.join(dir, 'snapshots'));
       secretsFile = writeSecretsFile(
         path.join(fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'ai-qa-secrets-')), 'qa.env'),
-        { QA_ADMIN_EMAIL: process.env.QA_ADMIN_EMAIL, QA_ADMIN_PASSWORD: process.env.QA_ADMIN_PASSWORD }
+        { QA_ADMIN_EMAIL: process.env.QA_ADMIN_EMAIL, QA_ADMIN_PASSWORD: process.env.QA_ADMIN_PASSWORD, QA_RIDER_PHONE: process.env.QA_RIDER_PHONE, QA_DRIVER_PHONE: process.env.QA_DRIVER_PHONE }
       );
       result = await runClaude({
         stage, prompt: loadPrompt('manual').replace('{{BROWSER_MODE}}', mode).replace('{{LOGIN_URL}}', new URL('/login', assessment.origin).href), outDir: dir,
@@ -115,7 +157,9 @@ async function main() {
       stampMeta(dir, runContext.meta);
       const redacted = finalizeManual(dir, secretValues);
       if (redacted) console.log(`Redacted ${redacted} snapshot file(s).`);
-      const handoff = writeHandoff({ result, dir, runContext, fromAgent: 'manual-testing-agent', toAgent: 'automation-generation-agent', defaults: { outputs: ['requirements.json'] } });
+      let handoff = writeHandoff({ result, dir, runContext, fromAgent: 'manual-testing-agent', toAgent: 'automation-generation-agent', defaults: { outputs: ['requirements.json'] } });
+
+      ({ result, handoff } = await gateManualStage({ dir, runContext, outRoot, result, handoff, secretValues }));
       console.log(`manual stage: ${result.status}; handoff ${handoff.status}`);
     } else if (stage === 'automation') {
       fs.rmSync(path.join(dir, 'automation.patch'), { force: true });

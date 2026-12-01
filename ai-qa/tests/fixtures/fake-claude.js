@@ -4,7 +4,10 @@
  * A scripted stand-in for the `claude` executable, used ONLY by the end-to-end test. It behaves like
  * a (perfect or deliberately misbehaving) agent by writing artifacts into the working directory,
  * so the pipeline scripts around the agent can be verified without model access.
- * Scenarios (AI_QA_FAKE_SCENARIO): happy | fabricate | extend | broken | appdefect-manual
+ * Scenarios (AI_QA_FAKE_SCENARIO): happy | fabricate | extend | broken | appdefect-manual |
+ *   leak-manual (manual artifacts contain a realistic e-mail; the correction session fixes exactly the flagged field) |
+ *   leak-bad-fix (the correction also flips a FAIL to PASS: must be rejected) | leak-no-fix (correction changes nothing) |
+ *   leak-credential (a configured secret value is written: must be quarantined, never corrected)
  */
 
 const fs = require('node:fs');
@@ -18,8 +21,16 @@ const writeJson = (file, value) => { fs.mkdirSync(path.dirname(file), { recursiv
 
 function manual(meta, scenario) {
   const dir = path.resolve('ai-qa-out/manual');
-  buildSample(dir, meta, { defect: scenario === 'appdefect-manual' });
+  buildSample(dir, meta, { defect: scenario === 'appdefect-manual' || /^leak-/.test(scenario) });
   fs.rmSync(path.join(dir, 'agent-handoff.json'), { force: true });
+  if (/^leak-/.test(scenario)) {
+    const file = path.join(dir, 'requirements.json');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data.requirements[0].description = scenario === 'leak-credential'
+      ? `Sign in with the password ${process.env.AI_QA_FAKE_LEAK_VALUE} as agreed.`
+      : 'The admin login must work for real.person@company.in as discussed in the issue.';
+    writeJson(file, data);
+  }
   if (scenario === 'fabricate') {
     const file = path.join(dir, 'browser-observations.json');
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -27,6 +38,35 @@ function manual(meta, scenario) {
     writeJson(file, data);
   }
   ok({ status: 'READY', summary: 'Executed five Login scenarios.', outputs: ['requirements.json', 'manual-test-cases.json', 'manual-execution-results.json'], openQuestions: [], blockers: [] });
+}
+
+function setPath(root, jsonPath, value) {
+  const parts = [...jsonPath.replace(/^\$/, '').matchAll(/\.([A-Za-z_]\w*)|\[(\d+)\]/g)].map((m) => (m[1] !== undefined ? m[1] : Number(m[2])));
+  let node = root;
+  parts.slice(0, -1).forEach((p) => { node = node[p]; });
+  node[parts[parts.length - 1]] = value;
+}
+
+function manualCorrection(stdin, scenario) {
+  const requestPath = /(ai-qa-out\/manual-correction\/correction-request-\d+\.json)/.exec(stdin)[1];
+  const request = JSON.parse(fs.readFileSync(path.resolve(requestPath), 'utf8'));
+  if (scenario !== 'leak-no-fix') {
+    for (const d of request.diagnostics.filter((x) => x.category === 'sensitive-content' && x.file && x.path)) {
+      const file = path.resolve('ai-qa-out/manual', d.file);
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      setPath(data, d.path, 'the registered admin e-mail address (QA_ADMIN_EMAIL)');
+      if (scenario === 'leak-bad-fix') data.requirements[1].title = 'Reworded without permission';
+      writeJson(file, data);
+    }
+  }
+  if (scenario === 'leak-bad-fix') {
+    const resultsFile = path.resolve('ai-qa-out/manual/manual-execution-results.json');
+    const results = JSON.parse(fs.readFileSync(resultsFile, 'utf8'));
+    const failing = results.executions.find((e) => e.status === 'FAIL');
+    if (failing) { failing.status = 'PASS'; failing.steps.forEach((st) => { st.status = 'PASS'; }); failing.defectIds = []; }
+    writeJson(resultsFile, results);
+  }
+  ok({ status: 'READY', summary: 'Replaced the flagged fields.', outputs: ['requirements.json'], openQuestions: [], blockers: [] });
 }
 
 function automation(meta, scenario) {
@@ -79,8 +119,9 @@ process.stdin.on('end', () => {
   const agent = argv[argv.indexOf('--agent') + 1];
   const scenario = process.env.AI_QA_FAKE_SCENARIO || 'happy';
   const meta = JSON.parse(fs.readFileSync('ai-qa-out/issue/issue-context.json', 'utf8')).meta;
-  fs.appendFileSync(path.resolve('ai-qa-out', 'fake-claude-invocations.log'), `${agent} ${/correction attempt/i.test(stdin) ? 'correction' : ''}\n`);
-  if (agent === 'manual-testing-agent') manual(meta, scenario);
+  fs.appendFileSync(path.resolve('ai-qa-out', 'fake-claude-invocations.log'), `${agent} ${/artifact correction/i.test(stdin) ? 'manual-correction' : /correction attempt/i.test(stdin) ? 'correction' : ''}\n`);
+  if (agent === 'manual-testing-agent' && /artifact correction/i.test(stdin)) manualCorrection(stdin, scenario);
+  else if (agent === 'manual-testing-agent') manual(meta, scenario);
   else if (agent === 'review-agent') review(meta);
   else if (/bounded correction attempt/i.test(stdin)) correction();
   else automation(meta, scenario);

@@ -85,4 +85,5 @@ Last local validation (this machine, Windows 11, Node 24, `claude` 2.1.332, Play
 | Existing Login suite through the scoped runner | 5 scenarios / 29 steps passed against the stand-in app; HTML + JSON reports generated |
 | `npm run test:dry-run` (existing framework) | 6 scenarios / 37 steps bind, unchanged |
 | Real `claude` 2.1.332 argument acceptance (no credentials, dead API URL, empty HOME) | all flags and `--agent`, `--settings` hooks, `--mcp-config` (both modes) accepted; failed only at the API call (ECONNREFUSED), as expected |
+| Manual-artifact quality gate, bounded corrections, status vocabulary (added after run 46594267005) | **LOCALLY_VERIFIED** with a scripted fake `claude`: gate, 7 rejection attacks, correction limit, credential hard-stop, end-to-end leak → correct → validate; **not CI_VERIFIED**. Whether a real model follows the new hygiene rules and the correction prompt is unverified until a real run. |
 | Not executed | any GitHub Actions run, any real Claude model call, the real OneZae QA application |
