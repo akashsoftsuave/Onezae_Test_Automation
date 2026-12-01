@@ -1,0 +1,168 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 5,
+    "runId": "46633935308",
+    "commitSha": "848f9da9a5836423fd7507c5b9ccc0c79622acbb",
+    "targetModule": "Customers",
+    "environment": "QA"
+  },
+  "decision": "NEW_AUTOMATION",
+  "coverage": [
+    {
+      "testCaseId": "MTC-CUSTOMERS-001",
+      "requirementIds": [
+        "REQ-CUSTOMERS-001"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Customers roster is accessible to an authenticated admin",
+      "tags": [
+        "@Customers",
+        "@CUST-001"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "CustomersPage.openCustomers",
+        "CustomersPage.expectRosterVisible"
+      ],
+      "rationale": "No Customers coverage existed. Login and dashboard steps are reused from AdminLogin and Dashboard steps."
+    },
+    {
+      "testCaseId": "MTC-CUSTOMERS-002",
+      "requirementIds": [
+        "REQ-CUSTOMERS-002"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Roster fields match the documented customer attributes",
+      "tags": [
+        "@Customers",
+        "@CUST-002"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "CustomersPage.expectDocumentedAttributeColumnsVisible"
+      ],
+      "rationale": "Asserts the four documented attributes confirmed present (name, email, phone, registration date). Total rides, food orders, courier bookings and aggregate rating are intentionally not asserted: release applicability is unconfirmed (CLARIFICATION REQUIRED), so no expectation is invented."
+    },
+    {
+      "testCaseId": "MTC-CUSTOMERS-003",
+      "requirementIds": [
+        "REQ-CUSTOMERS-003"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Search by synthetic customer name returns matching record",
+      "tags": [
+        "@Customers",
+        "@CUST-003"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "CustomersPage.searchByConfiguredCustomerName",
+        "CustomersPage.expectOnlyConfiguredCustomerNameMatchesListed",
+        "CustomersPage.clearSearch",
+        "CustomersPage.expectFullRosterRestored"
+      ],
+      "rationale": "New scenario. Fixture name is read from QA_SYNTHETIC_CUSTOMER_NAME via utils/CustomerFixture; it fails with a clear message when no approved fixture is configured."
+    },
+    {
+      "testCaseId": "MTC-CUSTOMERS-004",
+      "requirementIds": [
+        "REQ-CUSTOMERS-004"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Search by synthetic customer ID returns only the matching record",
+      "tags": [
+        "@Customers",
+        "@CUST-004"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "CustomersPage.searchByConfiguredCustomerId",
+        "CustomersPage.expectOnlyConfiguredCustomerIdRecordListed"
+      ],
+      "rationale": "New scenario. Fixture ID is read from QA_SYNTHETIC_CUSTOMER_ID; asserts exactly one record is listed."
+    },
+    {
+      "testCaseId": "MTC-CUSTOMERS-005",
+      "requirementIds": [
+        "REQ-CUSTOMERS-005"
+      ],
+      "status": "NEW",
+      "featureFile": "features/Customers.feature",
+      "scenarioName": "Synthetic customer profile shows correct details and available activity",
+      "tags": [
+        "@Customers",
+        "@CUST-005"
+      ],
+      "stepFile": "step_definitions/Customers.steps.js",
+      "pageObjectMethods": [
+        "CustomersPage.openConfiguredCustomerProfile",
+        "CustomersPage.expectConfiguredCustomerProfileVisible",
+        "CustomersPage.returnToRoster"
+      ],
+      "rationale": "New scenario. Verifies the profile shows the fixture name and ID and that the roster is restored on return. Activity, payment, support and ratings coverage is not asserted because it was never observed and is recorded as a gap."
+    }
+  ],
+  "filesChanged": [
+    {
+      "path": "features/Customers.feature",
+      "action": "created",
+      "reason": "Five Customers scenarios tagged @Customers and @CUST-001..005"
+    },
+    {
+      "path": "pages/CustomersPage.js",
+      "action": "created",
+      "reason": "Customers page object with all locators in the constructor"
+    },
+    {
+      "path": "step_definitions/Customers.steps.js",
+      "action": "created",
+      "reason": "Delegation-only Customers steps"
+    },
+    {
+      "path": "utils/CustomerFixture.js",
+      "action": "created",
+      "reason": "Trusted accessor for approved synthetic customer fixture configuration"
+    }
+  ],
+  "executionTags": [
+    "@CUST-001",
+    "@CUST-002",
+    "@CUST-003",
+    "@CUST-004",
+    "@CUST-005"
+  ],
+  "executionPaths": [
+    "features/Customers.feature"
+  ],
+  "duplicateFindings": [],
+  "preExistingViolations": [
+    {
+      "file": "step_definitions/AdminLogin.steps.js",
+      "line": 27,
+      "rule": "Steps must not contain assertions or Playwright calls",
+      "note": "Assertions and locator access inside step definitions (reused login steps were not modified)."
+    },
+    {
+      "file": "step_definitions/AdminLogin.steps.js",
+      "line": 61,
+      "rule": "Steps must not contain test-data generation",
+      "note": "Random data generated inline in step definitions."
+    },
+    {
+      "file": "support/hooks.js",
+      "line": 157,
+      "rule": "World construction",
+      "note": "Hooks only create login and dashboard page objects, so Customers steps instantiate CustomersPage themselves; support/ cannot be edited by this stage."
+    }
+  ],
+  "notes": [
+    "Browser tests were not run here (no credentials by design).",
+    "CLARIFICATION REQUIRED (product owner): approved synthetic customer fixture variables QA_SYNTHETIC_CUSTOMER_NAME and QA_SYNTHETIC_CUSTOMER_ID must be provisioned; CUST-003..005 fail until then.",
+    "CLARIFICATION REQUIRED (product owner): whether total rides, food orders, courier bookings and aggregate rating are in the deployed release."
+  ]
+}

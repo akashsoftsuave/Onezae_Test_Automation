@@ -63,8 +63,11 @@ jobs:
       actions: read   # list this workflow's recent runs for the duplicate-trigger guard
     outputs:
       authorized: ${{ steps.authz.outputs.authorized == 'true' && steps.dedupe.outputs.duplicate != 'true' }}
+      # `valid` is 'true' ONLY when the verdict is ACCEPTED; every testing job below is gated on it.
       valid: ${{ steps.parse.outputs.valid }}
       module: ${{ steps.parse.outputs.module }}
+      # ACCEPTED | UNSUPPORTED_MODULE | INVALID_REQUIREMENTS | MISSING_REQUIREMENT_DOCUMENT | DUPLICATE | UNAUTHORIZED | BLOCKED_CONFIGURATION
+      status: ${{ steps.verdict.outputs.status }}
     steps:
       - name: Check out the default-branch code
         uses: actions/checkout@v4
@@ -124,6 +127,31 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --run-id "$GITHUB_RUN_ID" \
             --sha "$GITHUB_SHA"
+
+      # A green job 1 only means "the validation ran". THIS step states the outcome (ACCEPTED, UNSUPPORTED_MODULE,
+      # INVALID_REQUIREMENTS, MISSING_REQUIREMENT_DOCUMENT, DUPLICATE, UNAUTHORIZED, BLOCKED_CONFIGURATION) in the log,
+      # the job summary, a run annotation and the ai-qa-issue-validation artifact. It never fails the job.
+      - name: Report the issue validation verdict
+        id: verdict
+        if: ${{ always() }}
+        env:
+          AI_QA_ISSUE_NUMBER: ${{ env.ISSUE_NUMBER }}
+          AI_QA_TRIGGER: ${{ github.event_name == 'workflow_dispatch' && 'workflow_dispatch' || format('issues.{0}', github.event.action) }}
+          AI_QA_AUTHORIZED: ${{ steps.authz.outputs.authorized }}
+          AI_QA_AUTH_REASON: ${{ steps.authz.outputs.reason }}
+          AI_QA_DUPLICATE: ${{ steps.dedupe.outputs.duplicate }}
+          AI_QA_FETCH_OK: ${{ steps.fetch.outputs.ok }}
+          AI_QA_FETCH_REASON: ${{ steps.fetch.outputs.reason }}
+        run: node ai-qa/scripts/issue-verdict.js
+
+      - name: Upload the validation verdict
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-qa-issue-validation
+          path: ai-qa-out/validation
+          if-no-files-found: ignore
+          retention-days: ${{ vars.AI_QA_RETENTION_DAYS || 14 }}
 
       - name: Upload issue context
         if: steps.parse.outcome == 'success'
@@ -787,6 +815,12 @@ jobs:
       # Every download below is conditional on the producing job having RUN. A stage that was skipped on purpose
       # (stop_after, or blocked by an earlier stage) uploaded nothing, so asking for its artifact would only create
       # misleading "artifact not found" noise. continue-on-error remains for a job that crashed before uploading.
+      - name: Download the issue validation verdict
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-qa-issue-validation
+          path: ai-qa-out/validation
       - name: Download preflight reports
         if: ${{ needs.environment-preflight.result != 'skipped' || needs.claude-connectivity.result != 'skipped' || needs.browser-connectivity.result != 'skipped' }}
         continue-on-error: true

@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { redactText } = require('../lib/sanitize');
+const { createSanitizer } = require('../lib/privacy');
 
 /**
  * ControlledBrowser: the fallback browser for the manual-testing agent.
@@ -34,6 +34,7 @@ class ControlledBrowser {
     this.chromium = chromium;
     this.allowedOrigins = allowedOrigins;
     this.secrets = secrets; // name -> value, never returned to the caller
+    this.sanitizer = createSanitizer({ secrets });
     this.maxActions = maxActions;
     this.outDir = outDir;
     this.headless = headless;
@@ -105,12 +106,9 @@ class ControlledBrowser {
     return locator;
   }
 
+  /** Everything returned to the model passes here: secrets (any case/encoding), e-mails, phones, tokens, headers. */
   maskSecrets(text) {
-    let output = String(text);
-    for (const [name, value] of Object.entries(this.secrets)) {
-      if (typeof value === 'string' && value.length >= 3) output = output.split(value).join(`<secret>${name}</secret>`);
-    }
-    return redactText(output, { redactPhones: false });
+    return this.sanitizer.text(text);
   }
 
   header() {

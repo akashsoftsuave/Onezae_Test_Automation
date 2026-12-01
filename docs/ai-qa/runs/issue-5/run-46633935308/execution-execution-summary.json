@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 5,
+    "runId": "46633935308",
+    "commitSha": "848f9da9a5836423fd7507c5b9ccc0c79622acbb",
+    "targetModule": "Customers",
+    "environment": "QA"
+  },
+  "finalStatus": "PASSED",
+  "attempts": [
+    {
+      "n": 0,
+      "command": "node support/run-tests-with-report.js features/Customers.feature --tags @CUST-001 or @CUST-002 or @CUST-003 or @CUST-004 or @CUST-005",
+      "exitCode": 0,
+      "totals": {
+        "scenarios": 0,
+        "passed": 0,
+        "failed": 0,
+        "undefined": 0,
+        "skipped": 0
+      },
+      "failures": []
+    }
+  ],
+  "corrections": {
+    "used": 0,
+    "max": 2
+  },
+  "notes": []
+}

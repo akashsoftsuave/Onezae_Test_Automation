@@ -21,7 +21,7 @@ Copy `meta` verbatim from `ai-qa-out/issue/issue-context.json` (issue number, ru
 | review | `review-result.json` | |
 
 ## IDs
-`REQ-LOGIN-001`, `AC-LOGIN-001-1`, `MTC-LOGIN-001`, `OBS-001`, `LOC-001`, `DEF-001`.
+`REQ-<MODULE>-001`, `AC-<MODULE>-001-1`, `MTC-<MODULE>-001`, `OBS-001`, `LOC-001`, `DEF-001` (e.g. `REQ-LOGIN-001`, `MTC-CUSTOMERS-003`; `<MODULE>` is upper-case letters/digits).
 
 ## Rules the validator enforces
 - Every requirement has ≥1 test case (or `clarificationRequired`). Every test case has exactly one execution record.

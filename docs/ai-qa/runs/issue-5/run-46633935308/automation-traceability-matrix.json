@@ -1,0 +1,104 @@
+{
+  "meta": {
+    "schemaVersion": "1.0.0",
+    "issueNumber": 5,
+    "runId": "46633935308",
+    "commitSha": "848f9da9a5836423fd7507c5b9ccc0c79622acbb",
+    "targetModule": "Customers",
+    "environment": "QA"
+  },
+  "stage": "automation",
+  "rows": [
+    {
+      "requirementId": "REQ-CUSTOMERS-001",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-001-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-001",
+      "manualStatus": "PASS",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Customers roster is accessible to an authenticated admin",
+        "tags": [
+          "@Customers",
+          "@CUST-001"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-002",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-002-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-002",
+      "manualStatus": "BLOCKED",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Roster fields match the documented customer attributes",
+        "tags": [
+          "@Customers",
+          "@CUST-002"
+        ],
+        "note": "Only confirmed-present attributes asserted; activity/rating attributes await release-scope clarification."
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-003",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-003-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-003",
+      "manualStatus": "BLOCKED",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Search by synthetic customer name returns matching record",
+        "tags": [
+          "@Customers",
+          "@CUST-003"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-004",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-004-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-004",
+      "manualStatus": "BLOCKED",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Search by synthetic customer ID returns only the matching record",
+        "tags": [
+          "@Customers",
+          "@CUST-004"
+        ]
+      }
+    },
+    {
+      "requirementId": "REQ-CUSTOMERS-005",
+      "acceptanceCriterionIds": [
+        "AC-CUSTOMERS-005-1"
+      ],
+      "testCaseId": "MTC-CUSTOMERS-005",
+      "manualStatus": "BLOCKED",
+      "defectIds": [],
+      "automation": {
+        "status": "NEW",
+        "featureFile": "features/Customers.feature",
+        "scenarioName": "Synthetic customer profile shows correct details and available activity",
+        "tags": [
+          "@Customers",
+          "@CUST-005"
+        ]
+      }
+    }
+  ]
+}
